@@ -2,5 +2,13 @@
 name = "panier"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.91"
+license = "MIT"
+repository = "https://github.com/zunda-inc/panier"
+keywords = ["security", "proxy", "secure-web-proxy"]
+categories = ["security"]
 
 [dependencies]
+
+[dev-dependencies]
+rstest = "0.29.1"
