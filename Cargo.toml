@@ -9,6 +9,12 @@ keywords = ["security", "proxy", "secure-web-proxy"]
 categories = ["security"]
 
 [dependencies]
+tokio = { version = "1.54.1", features = ["full"] }
+yaml_serde = "0.10.7"
+serde = { version = "1.0.229", features = ["derive"] }
+simplelog = "0.12.2"
+log = "0.4.35"
+url = "2.5.9"
 
 [dev-dependencies]
 rstest = "0.29.1"
