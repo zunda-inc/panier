@@ -1,21 +1,45 @@
-use ipnet::{IpNet, Ipv4Net, Ipv6Net};
+use ipnet::{Ipv4Net, Ipv6Net};
+use regex::Regex;
 use std::str::FromStr;
+use std::sync::LazyLock;
 
 pub struct ConfigHost {
     host: String,
-    ipnet: Option<IpNet>,
+    ip4net: Option<Ipv4Net>,
+    ip6net: Option<Ipv6Net>,
     pub is_ip_address_range: bool,
     pub is_host_name_pattern: bool,
     pub is_host: bool,
 }
 
+static HOST_NAME_PATTERN: &str = r"^(([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9\-\_]*[a-zA-Z0-9])\.)*([A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9\-]*[A-Za-z0-9])$";
+static HOST_NAME_PATTERN_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(HOST_NAME_PATTERN).unwrap());
+static HOST_NAME_WILD_PATTERN: &str = r"^(([a-zA-Z0-9*?]|[a-zA-Z0-9*?][a-zA-Z0-9\-_*?]*[a-zA-Z0-9*?])\.)*([A-Za-z0-9*?]|[A-Za-z0-9*?][A-Za-z0-9\-*?]*[A-Za-z0-9*?])$";
+static HOST_NAME_WILD_PATTERN_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(HOST_NAME_WILD_PATTERN).unwrap());
+
 impl ConfigHost {
     pub fn new(host: impl Into<String>) -> ConfigHost {
         let host: String = host.into();
         // first, check if it can be parsed as IP address(or it's CIDR range)
-        let ip4net = Ipv4Net::from_str(&host);
-        let ip6net = Ipv6Net::from_str(&host);
-        let ipnet = ip4net.unwrap_or(ip6net);
-        ConfigHost { host: host.into() }
+        let ip4net = Ipv4Net::from_str(&host).ok();
+        let ip6net = Ipv6Net::from_str(&host).ok();
+        let is_ip_address_range = ip4net.is_some() || ip6net.is_some();
+        let is_host_name_pattern = HOST_NAME_WILD_PATTERN_RE.is_match(&host);
+        let is_host = HOST_NAME_PATTERN_RE.is_match(&host);
+
+        if !is_ip_address_range && !is_host_name_pattern && !is_host {
+            panic!("Invalid host name: {}", host);
+        }
+
+        ConfigHost {
+            host: host.into(),
+            ip4net,
+            ip6net,
+            is_ip_address_range,
+            is_host_name_pattern: !is_ip_address_range && is_host_name_pattern,
+            is_host: !is_ip_address_range && !is_host_name_pattern && is_host,
+        }
     }
 }
