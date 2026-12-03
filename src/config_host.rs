@@ -21,7 +21,7 @@ static HOST_NAME_WILD_PATTERN_RE: LazyLock<Regex> =
 
 impl ConfigHost {
     pub fn new(host: impl Into<String>) -> ConfigHost {
-        let host: String = host.into();
+        let host: String = host.into().trim().to_string();
         // first, check if it can be parsed as IP address(or it's CIDR range)
         let ip4net = Ipv4Net::from_str(&host).ok();
         let ip6net = Ipv6Net::from_str(&host).ok();
