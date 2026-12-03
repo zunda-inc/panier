@@ -1,7 +1,7 @@
 use clap::Parser;
 use log::{error, info};
 use panier::commands::PanierCommands;
-use panier::config_file_parse::parse_config_file;
+use panier::config_file_tools::parse_config_file;
 use panier::logger::initialize_default_logger;
 use std::process::ExitCode;
 

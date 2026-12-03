@@ -1,0 +1,30 @@
+use crate::commands::PanierCommands;
+use crate::config_file::PanierConfig;
+use log::LevelFilter;
+use std::error::Error;
+use tokio::fs;
+
+pub async fn parse_config_file(
+    file_path: impl Into<String>,
+) -> Result<PanierConfig, Box<dyn Error>> {
+    let file_path = file_path.into();
+    let raw_config = fs::read_to_string(file_path).await?;
+    let config = yaml_serde::from_str::<PanierConfig>(&raw_config)?;
+    Ok(config)
+}
+
+pub fn merge_config(command: &PanierCommands, config: &PanierConfig) -> PanierConfig {
+    PanierConfig {
+        // It does not have path to set from command or environment variable
+        proxies: config.proxies.clone(),
+        // Command line args or env variables should take priority
+        listen: match &command.listen {
+            Some(s) => s.clone(),
+            None => config.listen.clone(),
+        },
+        log_level: match command.log_level {
+            Some(s) => s,
+            None => config.log_level,
+        },
+    }
+}
