@@ -7,7 +7,7 @@ use clap::Parser;
 )]
 pub struct PanierCommands {
     /// Path of the configuration file
-    #[arg(short, long, env = "PANIER_CONFIG")]
+    #[arg(short, long, env = "PANIER_CONFIG", default_value = "panier.yml")]
     config: Option<String>,
 
     /// Listening address (overrides the value in the configuration file)
