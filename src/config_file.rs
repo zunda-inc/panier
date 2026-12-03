@@ -6,16 +6,16 @@ use log::LevelFilter;
 #[serde(default)]
 pub struct PanierConfig {
     pub proxies: HashMap<String, Proxy>,
-    pub listen: Option<String>,
-    pub log_level: Option<LevelFilter>
+    pub listen: String,
+    pub log_level: LevelFilter
 }
 
 impl Default for PanierConfig {
     fn default() -> Self {
         PanierConfig {
             proxies: HashMap::new(),
-            listen: Some("0.0.0.0:8080".to_string()),
-            log_level: Some(LevelFilter::Info)
+            listen: "0.0.0.0:8080".to_string(),
+            log_level: LevelFilter::Info
         }
     }
 }
