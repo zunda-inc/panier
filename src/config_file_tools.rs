@@ -1,6 +1,5 @@
 use crate::commands::PanierCommands;
 use crate::config_file::PanierConfig;
-use log::LevelFilter;
 use std::error::Error;
 use tokio::fs;
 

@@ -1,5 +1,6 @@
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::error::Error;
 use log::LevelFilter;
 
 #[derive(Clone, Deserialize, Debug)]
@@ -20,6 +21,12 @@ impl Default for PanierConfig {
     }
 }
 
+impl PanierConfig {
+    pub fn validate(self) -> Result<(), Box<dyn Error>> {
+        Ok(())
+    }
+}
+
 #[derive(Clone, Deserialize, Debug)]
 pub struct Proxy {
     pub allow_protocols: Option<Vec<Protocol>>,
@@ -34,8 +41,8 @@ pub struct Proxy {
     pub http_max_redirects: Option<u32>,
     pub http_request_pass_headers: Option<Vec<String>>,
     pub http_request_drop_headers: Option<Vec<String>>,
-    pub http_response_allow_status_codes: Option<u16>,
-    pub http_response_deny_status_codes: Option<u16>,
+    pub http_response_allow_status_codes: Option<Vec<u16>>,
+    pub http_response_deny_status_codes: Option<Vec<u16>>,
     pub http_response_size_limit: Option<String>,
     pub http_response_validate_content: Option<HttpResponseValidateContent>,
     pub http_response_pass_headers: Option<Vec<String>>,
