@@ -13,7 +13,7 @@ tokio = { version = "1.54.1", features = ["full"] }
 yaml_serde = "0.10.7"
 serde = { version = "1.0.229", features = ["derive"] }
 simplelog = "0.12.2"
-log = "0.4.35"
+log = { version = "0.4.35", features = ["serde"] }
 url = "2.5.9"
 axum = "0.8.9"
 

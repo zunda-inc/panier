@@ -1,11 +1,13 @@
 use serde::Deserialize;
 use std::collections::HashMap;
+use log::LevelFilter;
 
 #[derive(Clone, Deserialize, Debug)]
 #[serde(default)]
 pub struct PanierConfig {
     pub proxies: HashMap<String, Proxy>,
     pub listen: Option<String>,
+    pub log_level: Option<LevelFilter>
 }
 
 impl Default for PanierConfig {
@@ -13,6 +15,7 @@ impl Default for PanierConfig {
         PanierConfig {
             proxies: HashMap::new(),
             listen: Some("0.0.0.0:8080".to_string()),
+            log_level: Some(LevelFilter::Info)
         }
     }
 }
