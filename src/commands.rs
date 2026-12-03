@@ -8,17 +8,17 @@ use clap::Parser;
 pub struct PanierCommands {
     /// Path of the configuration file
     #[arg(short, long, env = "PANIER_CONFIG", default_value = "panier.yml")]
-    config: Option<String>,
+    pub config: String,
 
-    /// Listening address (overrides the value in the configuration file)
+    /// Listening address (overrides the value in the configuration file) [default: 0.0.0.0:8080]
     #[arg(short, long, env = "PANIER_LISTEN")]
-    listen: Option<String>,
+    pub listen: Option<String>,
 
-    /// Log level (overrides the value in the configuration file)
-    #[arg(long, env = "PANIER_LOG_LEVEL")]
-    log_level: Option<log::LevelFilter>,
+    /// Log level (overrides the value in the configuration file) [default: info]
+    #[arg(long, value_enum, env = "PANIER_LOG_LEVEL")]
+    pub log_level: Option<log::LevelFilter>,
 
     /// Validate the configuration file only and exit
     #[arg(long)]
-    check_config: bool,
+    pub check_config: bool,
 }
