@@ -7,6 +7,7 @@ use log::LevelFilter;
 #[serde(default)]
 pub struct PanierConfig {
     pub proxies: HashMap<String, Proxy>,
+    // バリデーションが必要
     pub listen: String,
     pub log_level: LevelFilter
 }
@@ -33,16 +34,20 @@ pub struct Proxy {
     pub deny_protocols: Option<Vec<Protocol>>,
     pub allow_ports: Option<Vec<u16>>,
     pub deny_ports: Option<Vec<u16>>,
+    // バリデーションが必要
     pub deny_hosts: Option<Vec<String>>,
+    // バリデーションが必要
     pub allow_hosts: Option<Vec<String>>,
     pub http_allow_methods: Option<Vec<HttpMethods>>,
     pub http_deny_methods: Option<Vec<HttpMethods>>,
+    // バリデーションが必要
     pub http_request_size_limit: Option<String>,
     pub http_max_redirects: Option<u32>,
     pub http_request_pass_headers: Option<Vec<String>>,
     pub http_request_drop_headers: Option<Vec<String>>,
     pub http_response_allow_status_codes: Option<Vec<u16>>,
     pub http_response_deny_status_codes: Option<Vec<u16>>,
+    // バリデーションが必要
     pub http_response_size_limit: Option<String>,
     pub http_response_validate_content: Option<HttpResponseValidateContent>,
     pub http_response_pass_headers: Option<Vec<String>>,
