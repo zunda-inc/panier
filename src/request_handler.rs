@@ -1,10 +1,12 @@
+use crate::http_errors::{PanierHttpJsonError, extract_validated};
 use crate::server::AppState;
 use axum::body::Body;
-use axum::debug_handler;
+use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum_valid::Validated;
+use axum::{Json, debug_handler};
+use axum_valid::{Validated, ValidifyRejection};
 use serde::Deserialize;
 use validify::Validate;
 
@@ -20,18 +22,29 @@ pub async fn on_proxy_request(
     State(state): State<AppState>,
     method: Method,
     Path(proxy_name): Path<String>,
-    Validated(Query(query_params)): Validated<Query<ProxyRequestQuery>>,
+    query_params: Result<Validated<Query<ProxyRequestQuery>>, ValidifyRejection<QueryRejection>>,
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    // この時点で取れていてほしいもの
-    // proxy_name
-    // すべてのクエリパラメータ
-    // body
-    // すべてのヘッダー
-    // ついでにこれはgetのみならず全部のmethodでとりたい + 何のメソッドだったかはここで知りたい
+    let Validated(Query(query_params)) = match extract_validated(query_params) {
+        Ok(o) => o,
+        Err(e) => return e,
+    };
 
-    // 仮のレスポンス（分岐ごとに異なる型でも `.into_response()` で `Response` に統一可能）
+    let config = state.config;
+    let proxy = match config.proxies.get(&proxy_name) {
+        Some(s) => s,
+        None => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(PanierHttpJsonError::new(Some(
+                    "Proxy not found".to_string(),
+                ))),
+            )
+                .into_response();
+        }
+    };
+
     let response_status = StatusCode::OK;
     let mut response_headers = HeaderMap::new();
     response_headers.insert(
