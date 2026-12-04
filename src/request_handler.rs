@@ -1,23 +1,26 @@
 use crate::server::AppState;
 use axum::body::Body;
+use axum::debug_handler;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use axum_valid::Validated;
 use serde::Deserialize;
-use validator::Validate;
+use validify::Validate;
 
 #[derive(Debug, Validate, Deserialize)]
 pub struct ProxyRequestQuery {
     /// Request URL comes here.
-    #[validate(length(min = 1))]
+    #[validate(length(min = 1, message = "Request URL must not be empty"))]
     pub req: String,
 }
 
+#[debug_handler]
 pub async fn on_proxy_request(
     State(state): State<AppState>,
     method: Method,
     Path(proxy_name): Path<String>,
-    Query(query_params): Query<ProxyRequestQuery>,
+    Validated(Query(query_params)): Validated<Query<ProxyRequestQuery>>,
     headers: HeaderMap,
     body: Body,
 ) -> Response {
