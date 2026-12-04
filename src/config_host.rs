@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 use thiserror::Error;
 use wildmatch::WildMatch;
 
+#[derive(Debug, PartialEq, Clone)]
 pub struct ConfigHost {
     pub host: String,
     ip4net: Option<Ipv4Net>,
@@ -109,7 +110,7 @@ impl ConfigHost {
     }
 }
 
-#[derive(Error, Debug)]
+#[derive(Error, Debug, PartialEq)]
 pub enum ConfigHostError {
     #[error("Invalid host name: {host_name}")]
     InvalidHost { host_name: String },
