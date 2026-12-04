@@ -3,12 +3,21 @@ use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use validator::Validate;
+
+#[derive(Debug, Validate, Deserialize)]
+pub struct ProxyRequestQuery {
+    /// Request URL comes here.
+    #[validate(length(min = 1))]
+    pub req: String,
+}
 
 pub async fn on_proxy_request(
     State(state): State<AppState>,
     method: Method,
     Path(proxy_name): Path<String>,
-    Query(query_params): Query<Vec<(String, String)>>,
+    Query(query_params): Query<ProxyRequestQuery>,
     headers: HeaderMap,
     body: Body,
 ) -> Response {
