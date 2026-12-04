@@ -86,7 +86,7 @@ pub enum HttpResponseValidateContentType {
 }
 
 /// Supported upstream protocols.
-#[derive(Clone, Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Protocol {
     Http,
