@@ -3,6 +3,8 @@ use log::{error, info};
 use panier::commands::PanierCommands;
 use panier::config_file_tools::{merge_config, parse_config_file};
 use panier::logger::{initialize_default_logger, set_loglevel_by_config};
+use panier::server::start_server;
+use std::error::Error;
 use std::process::ExitCode;
 
 #[tokio::main]
@@ -23,7 +25,7 @@ async fn main() -> ExitCode {
     let config = match merge_config(&command, &file_config) {
         Ok(o) => o,
         Err(e) => {
-            error!("Failed to configuration from command line and config file.");
+            error!("Failed to merge configuration from command line and config file.");
             error!("{}", e);
             return ExitCode::FAILURE;
         }
@@ -37,6 +39,15 @@ async fn main() -> ExitCode {
     }
 
     set_loglevel_by_config(&config);
+
+    match start_server(&config).await {
+        Ok(_) => {}
+        Err(e) => {
+            error!("Failed to start server.");
+            error!("{}", e);
+            return ExitCode::FAILURE;
+        }
+    };
 
     ExitCode::SUCCESS
 }
