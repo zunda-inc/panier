@@ -1,8 +1,9 @@
-use ipnet::{Ipv4Net, Ipv6Net};
+use ipnet::{IpNet, Ipv4Net, Ipv6Net};
 use regex::Regex;
 use std::str::FromStr;
 use std::sync::LazyLock;
 use thiserror::Error;
+use wildmatch::WildMatch;
 
 pub struct ConfigHost {
     pub host: String,
@@ -65,6 +66,39 @@ impl ConfigHost {
         }
 
         Ok(self.host == host.into())
+    }
+
+    pub fn is_ip_address_in_range(&self, ip_address: IpNet) -> Result<bool, ConfigHostError> {
+        if self.config_host_type != ConfigHostType::IpAddress {
+            return Err(ConfigHostError::WrongMatchUsagePattern {
+                host_name: ip_address.to_string(),
+                config_host_type: self.config_host_type,
+                expected_config_host_type: ConfigHostType::IpAddress,
+            });
+        }
+
+        let in_range = match ip_address {
+            IpNet::V4(v4) => self.ip4net.is_some_and(|net| net.contains(&v4)),
+            IpNet::V6(v6) => self.ip6net.is_some_and(|net| net.contains(&v6)),
+        };
+
+        Ok(in_range)
+    }
+
+    pub fn is_host_name_pattern_matches(
+        &self,
+        hostname: impl Into<String>,
+    ) -> Result<bool, ConfigHostError> {
+        let hostname = hostname.into();
+        if self.config_host_type != ConfigHostType::HostNamePattern {
+            return Err(ConfigHostError::WrongMatchUsagePattern {
+                host_name: hostname,
+                config_host_type: self.config_host_type,
+                expected_config_host_type: ConfigHostType::HostNamePattern,
+            });
+        }
+
+        Ok(WildMatch::new(&self.host).matches(&hostname))
     }
 }
 
