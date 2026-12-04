@@ -28,8 +28,9 @@ impl ListenAddress {
         let address_str = &listen_address[..separator_pos];
         let address = address_str
             // Remove brackets so it can be parsed as an IP address.
-            .trim_start_matches("[")
-            .trim_end_matches("]")
+            .strip_prefix("[")
+            .and_then(|s| s.strip_suffix("]"))
+            .unwrap_or(address_str)
             .parse::<IpAddr>()
             .map_err(|_| ListenAddressError::InvalidFormat {
                 listen_address: listen_address.clone(),
@@ -39,6 +40,13 @@ impl ListenAddress {
         // For safety, we don't allow formats like "::1:8080"(address is ::1 and port is 8080).
         // It should be "[::1]:8080".
         if address.is_ipv6() && (!address_str.starts_with('[') || !address_str.ends_with(']')) {
+            return Err(ListenAddressError::InvalidFormat {
+                listen_address: listen_address.clone(),
+            });
+        }
+
+        // Check for IPv4 invalid formats
+        if address.is_ipv4() && address_str.contains("[") {
             return Err(ListenAddressError::InvalidFormat {
                 listen_address: listen_address.clone(),
             });
