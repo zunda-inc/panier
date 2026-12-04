@@ -65,6 +65,15 @@ pub enum Protocol {
     Https,
 }
 
+impl Protocol {
+    pub fn as_u16(&self) -> u16 {
+        match self {
+            Protocol::Http => 80,
+            Protocol::Https => 443,
+        }
+    }
+}
+
 #[derive(Clone, Deserialize, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum HttpMethods {
