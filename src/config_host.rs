@@ -1,12 +1,14 @@
 use ipnet::{IpNet, Ipv4Net, Ipv6Net};
 use regex::Regex;
+use serde::Deserialize;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::str::FromStr;
 use std::sync::LazyLock;
 use thiserror::Error;
 use wildmatch::WildMatch;
 
-#[derive(Debug, PartialEq, Clone)]
+#[derive(Debug, PartialEq, Clone, Deserialize)]
+#[serde(try_from = "String")]
 pub struct ConfigHost {
     pub host: String,
     ip4net: Option<Ipv4Net>,
@@ -107,6 +109,14 @@ impl ConfigHost {
         }
 
         Ok(WildMatch::new(&self.host).matches(&hostname))
+    }
+}
+
+impl TryFrom<String> for ConfigHost {
+    type Error = ConfigHostError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        ConfigHost::new(value)
     }
 }
 

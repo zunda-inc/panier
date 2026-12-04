@@ -1,7 +1,8 @@
+use crate::config_host::ConfigHost;
+use log::LevelFilter;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::error::Error;
-use log::LevelFilter;
 
 #[derive(Clone, Deserialize, Debug)]
 #[serde(default)]
@@ -34,10 +35,8 @@ pub struct Proxy {
     pub deny_protocols: Option<Vec<Protocol>>,
     pub allow_ports: Option<Vec<u16>>,
     pub deny_ports: Option<Vec<u16>>,
-    // バリデーションが必要
-    pub deny_hosts: Option<Vec<String>>,
-    // バリデーションが必要
-    pub allow_hosts: Option<Vec<String>>,
+    pub deny_hosts: Option<Vec<ConfigHost>>,
+    pub allow_hosts: Option<Vec<ConfigHost>>,
     pub http_allow_methods: Option<Vec<HttpMethods>>,
     pub http_deny_methods: Option<Vec<HttpMethods>>,
     // バリデーションが必要

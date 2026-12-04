@@ -246,3 +246,46 @@ fn test_is_host_name_pattern_matches_wrong_type(
         })
     );
 }
+
+#[test]
+fn test_deserialize_panier_config_hosts() {
+    use panier::config_file::PanierConfig;
+
+    let yaml = r#"
+proxies:
+  default:
+    deny_hosts:
+      - "192.168.0.0/16"
+      - "127.0.0.1"
+    allow_hosts:
+      - "example.com"
+      - "*.example.org"
+"#;
+
+    let config: PanierConfig = yaml_serde::from_str(yaml).expect("should deserialize YAML");
+    let proxy = config.proxies.get("default").unwrap();
+
+    let deny_hosts = proxy.deny_hosts.as_ref().unwrap();
+    assert_eq!(deny_hosts.len(), 2);
+    assert_eq!(deny_hosts[0].config_host_type, ConfigHostType::IpAddress);
+    assert_eq!(deny_hosts[1].config_host_type, ConfigHostType::IpAddress);
+
+    let allow_hosts = proxy.allow_hosts.as_ref().unwrap();
+    assert_eq!(allow_hosts.len(), 2);
+    assert_eq!(allow_hosts[0].config_host_type, ConfigHostType::HostName);
+    assert_eq!(
+        allow_hosts[1].config_host_type,
+        ConfigHostType::HostNamePattern
+    );
+}
+
+#[rstest]
+#[case::invalid_url("https://example.com")]
+#[case::empty("")]
+#[case::invalid_cidr("192.168.1.0/33")]
+fn test_deserialize_invalid_config_host_fails(#[case] invalid_entry: &str) {
+    let yaml = format!("- \"{invalid_entry}\"\n");
+    let result = yaml_serde::from_str::<Vec<ConfigHost>>(&yaml);
+    assert!(result.is_err());
+}
+
