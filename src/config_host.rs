@@ -2,6 +2,7 @@ use ipnet::{Ipv4Net, Ipv6Net};
 use regex::Regex;
 use std::str::FromStr;
 use std::sync::LazyLock;
+use thiserror::Error;
 
 pub struct ConfigHost {
     host: String,
@@ -20,7 +21,7 @@ static HOST_NAME_WILD_PATTERN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(HOST_NAME_WILD_PATTERN).unwrap());
 
 impl ConfigHost {
-    pub fn new(host: impl Into<String>) -> ConfigHost {
+    pub fn new(host: impl Into<String>) -> Result<ConfigHost, ConfigHostError> {
         let host: String = host.into().trim().to_string();
         // first, check if it can be parsed as IP address(or it's CIDR range)
         let ip4net = Ipv4Net::from_str(&host).ok();
@@ -30,16 +31,24 @@ impl ConfigHost {
         let is_host = HOST_NAME_PATTERN_RE.is_match(&host);
 
         if !is_ip_address_range && !is_host_name_pattern && !is_host {
-            panic!("Invalid host name: {}", host);
+            return Err(ConfigHostError::InvalidHost {
+                host_name: host.clone(),
+            });
         }
 
-        ConfigHost {
+        Ok(ConfigHost {
             host: host.into(),
             ip4net,
             ip6net,
             is_ip_address_range,
             is_host_name_pattern: !is_ip_address_range && is_host_name_pattern,
             is_host: !is_ip_address_range && !is_host_name_pattern && is_host,
-        }
+        })
     }
+}
+
+#[derive(Error, Debug)]
+pub enum ConfigHostError {
+    #[error("Invalid host name: {host_name}")]
+    InvalidHost { host_name: String },
 }
