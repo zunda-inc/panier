@@ -1,8 +1,9 @@
 use crate::config_file::PanierConfig;
+use crate::http_errors::PanierHttpJsonError;
 use crate::request_handler::on_proxy_request;
-use axum::Router;
-use axum::http::StatusCode;
+use axum::http::{Response, StatusCode};
 use axum::routing::{any, get};
+use axum::{Json, Router};
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -18,6 +19,7 @@ pub async fn start_server(config: &PanierConfig) -> Result<(), Box<dyn std::erro
     let app = Router::new()
         .route("/proxy/{proxy_name}", any(on_proxy_request))
         .route("/health", get(health))
+        .fallback(any(any_not_found))
         .with_state(AppState {
             config: Arc::new(config.clone()),
         });
@@ -29,6 +31,18 @@ pub async fn start_server(config: &PanierConfig) -> Result<(), Box<dyn std::erro
     Ok(())
 }
 
-async fn health() -> (StatusCode, &'static str) {
-    (StatusCode::OK, "OK")
+#[derive(serde::Serialize)]
+pub struct HealthResponse {
+    pub ok: bool,
+}
+
+async fn health() -> (StatusCode, Json<HealthResponse>) {
+    (StatusCode::OK, Json(HealthResponse { ok: true }))
+}
+
+async fn any_not_found() -> (StatusCode, Json<PanierHttpJsonError>) {
+    (
+        StatusCode::NOT_FOUND,
+        Json(PanierHttpJsonError::new(Some("Not found.".to_string()))),
+    )
 }
