@@ -1,9 +1,9 @@
 use axum::Json;
-use axum::extract::rejection::QueryRejection;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum_valid::{Validated, ValidationRejection, ValidifyRejection};
+use axum_valid::{ValidationRejection, ValidifyRejection};
 use serde::Serialize;
+use std::fmt::Display;
 use validify::ValidationErrors;
 
 #[derive(Serialize)]
@@ -31,9 +31,9 @@ impl PanierHttpJsonError {
     }
 }
 
-pub fn extract_validated<V>(
-    param: Result<Validated<V>, ValidifyRejection<QueryRejection>>,
-) -> Result<Validated<V>, Response> {
+pub fn extract_validated<T, R: IntoResponse + Display>(
+    param: Result<T, ValidifyRejection<R>>,
+) -> Result<T, Response> {
     match param {
         Ok(v) => Ok(v),
         Err(ValidationRejection::Valid(e)) => Err((
@@ -41,10 +41,10 @@ pub fn extract_validated<V>(
             Json(PanierHttpJsonError::new_validation_error(Some(e))),
         )
             .into_response()),
-        Err(ValidationRejection::Inner(e)) => Err((
-            e.status(),
-            Json(PanierHttpJsonError::new(Some(e.body_text()))),
-        )
-            .into_response()),
+        Err(ValidationRejection::Inner(e)) => {
+            let message = e.to_string();
+            let status = e.into_response().status();
+            Err((status, Json(PanierHttpJsonError::new(Some(message)))).into_response())
+        }
     }
 }
