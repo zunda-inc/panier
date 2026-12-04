@@ -2,7 +2,7 @@ use clap::Parser;
 use log::{error, info};
 use panier::commands::PanierCommands;
 use panier::config_file_tools::{merge_config, parse_config_file};
-use panier::logger::initialize_default_logger;
+use panier::logger::{initialize_default_logger, set_loglevel_by_config};
 use std::process::ExitCode;
 
 #[tokio::main]
@@ -20,7 +20,14 @@ async fn main() -> ExitCode {
         }
     };
 
-    let config = merge_config(&command, &file_config);
+    let config = match merge_config(&command, &file_config) {
+        Ok(o) => o,
+        Err(e) => {
+            error!("Failed to configuration from command line and config file.");
+            error!("{}", e);
+            return ExitCode::FAILURE;
+        }
+    };
 
     // Configuration check only mode
     // If there is an error, it won't come here.
@@ -28,6 +35,8 @@ async fn main() -> ExitCode {
         info!("Your configuration is valid.");
         return ExitCode::SUCCESS;
     }
+
+    set_loglevel_by_config(&config);
 
     ExitCode::SUCCESS
 }
