@@ -26,15 +26,16 @@ impl ListenAddress {
                 listen_address: listen_address.clone(),
             })?;
         let address_str = &listen_address[..separator_pos];
-        let address =
-            address_str
-                .parse::<IpAddr>()
-                .map_err(|_| ListenAddressError::InvalidFormat {
-                    listen_address: listen_address.clone(),
-                })?;
+        let address = address_str
+            .trim_start_matches("[")
+            .trim_end_matches("]")
+            .parse::<IpAddr>()
+            .map_err(|_| ListenAddressError::InvalidFormat {
+                listen_address: listen_address.clone(),
+            })?;
 
         // Check for IPv6 invalid formats
-        if address.is_ipv6() && (address_str.starts_with('[') || !address_str.ends_with(']')) {
+        if address.is_ipv6() && (!address_str.starts_with('[') || !address_str.ends_with(']')) {
             return Err(ListenAddressError::InvalidFormat {
                 listen_address: listen_address.clone(),
             });
@@ -44,7 +45,14 @@ impl ListenAddress {
     }
 
     pub fn to_str(&self) -> String {
-        format!("{}:{}", self.address, self.port)
+        format!(
+            "{}:{}",
+            match self.address {
+                IpAddr::V4(v4) => v4.to_string(),
+                IpAddr::V6(v6) => format!("[{}]", v6),
+            },
+            self.port
+        )
     }
 }
 
