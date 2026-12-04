@@ -20,7 +20,8 @@ impl ListenAddress {
             }),
         }?;
 
-        let port = listen_address[(separator_pos + 1)..]
+        let port_str = &listen_address[(separator_pos + 1)..];
+        let port = port_str
             .parse::<u16>()
             .map_err(|_| ListenAddressError::InvalidFormat {
                 listen_address: listen_address.clone(),
@@ -47,6 +48,13 @@ impl ListenAddress {
 
         // Check for IPv4 invalid formats
         if address.is_ipv4() && address_str.contains("[") {
+            return Err(ListenAddressError::InvalidFormat {
+                listen_address: listen_address.clone(),
+            });
+        }
+
+        // Check for port formats
+        if !port_str.chars().all(|c| c.is_ascii_digit()) {
             return Err(ListenAddressError::InvalidFormat {
                 listen_address: listen_address.clone(),
             });
