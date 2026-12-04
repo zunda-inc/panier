@@ -23,7 +23,7 @@ fn extract_url_protocol(url: &Url) -> Result<Protocol, BeforeRequestInspectionEr
     }
 }
 
-pub fn check_is_allowed_protocol(
+pub fn check_is_allowed_protocol_before_request(
     proxy: &Proxy,
     url: &Url,
 ) -> Result<(), BeforeRequestInspectionErrors> {
@@ -61,7 +61,7 @@ pub fn check_is_allowed_protocol(
     Ok(())
 }
 
-pub fn check_is_allowed_port(
+pub fn check_is_allowed_port_before_request(
     proxy: &Proxy,
     url: &Url,
 ) -> Result<(), BeforeRequestInspectionErrors> {
