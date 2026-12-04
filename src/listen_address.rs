@@ -27,6 +27,7 @@ impl ListenAddress {
             })?;
         let address_str = &listen_address[..separator_pos];
         let address = address_str
+            // Remove brackets so it can be parsed as an IP address.
             .trim_start_matches("[")
             .trim_end_matches("]")
             .parse::<IpAddr>()
@@ -35,6 +36,8 @@ impl ListenAddress {
             })?;
 
         // Check for IPv6 invalid formats
+        // For safety, we don't allow formats like "::1:8080"(address is ::1 and port is 8080).
+        // It should be "[::1]:8080".
         if address.is_ipv6() && (!address_str.starts_with('[') || !address_str.ends_with(']')) {
             return Err(ListenAddressError::InvalidFormat {
                 listen_address: listen_address.clone(),
