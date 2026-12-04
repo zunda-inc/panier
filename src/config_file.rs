@@ -5,11 +5,15 @@ use log::LevelFilter;
 use serde::Deserialize;
 use std::collections::HashMap;
 
+/// Root configuration for Panier.
 #[derive(Clone, Deserialize, Debug)]
 #[serde(default)]
 pub struct PanierConfig {
+    /// Named proxy profiles keyed by proxy name.
     pub proxies: HashMap<String, Proxy>,
+    /// Address and port the server listens on.
     pub listen: ListenAddress,
+    /// Minimum log level to output.
     pub log_level: LevelFilter,
 }
 
@@ -23,34 +27,57 @@ impl Default for PanierConfig {
     }
 }
 
+/// Filtering and validation rules for a single proxy profile.
 #[derive(Clone, Deserialize, Debug)]
 pub struct Proxy {
+    /// Allowed upstream URL schemes.
     pub allow_protocols: Option<Vec<Protocol>>,
+    /// Denied upstream URL schemes.
     pub deny_protocols: Option<Vec<Protocol>>,
+    /// Allowed destination port numbers.
     pub allow_ports: Option<Vec<u16>>,
+    /// Denied destination port numbers.
     pub deny_ports: Option<Vec<u16>>,
+    /// Denied destination hosts, wildcard patterns, or CIDR ranges.
     pub deny_hosts: Option<Vec<ConfigHost>>,
+    /// Allowed destination hosts, wildcard patterns, or CIDR ranges.
     pub allow_hosts: Option<Vec<ConfigHost>>,
+    /// Allowed HTTP request methods.
     pub http_allow_methods: Option<Vec<HttpMethods>>,
+    /// Denied HTTP request methods.
     pub http_deny_methods: Option<Vec<HttpMethods>>,
+    /// Maximum allowed HTTP request body size.
     pub http_request_size_limit: Option<ByteSize>,
+    /// Maximum number of HTTP redirects to follow.
     pub http_max_redirects: Option<u32>,
+    /// Request header names explicitly forwarded to the upstream.
     pub http_request_pass_headers: Option<Vec<String>>,
+    /// Request header names stripped before forwarding to the upstream.
     pub http_request_drop_headers: Option<Vec<String>>,
+    /// Allowed upstream HTTP response status codes.
     pub http_response_allow_status_codes: Option<Vec<u16>>,
+    /// Denied upstream HTTP response status codes.
     pub http_response_deny_status_codes: Option<Vec<u16>>,
+    /// Maximum allowed upstream HTTP response body size.
     pub http_response_size_limit: Option<ByteSize>,
+    /// Content validation settings for the upstream HTTP response body.
     pub http_response_validate_content: Option<HttpResponseValidateContent>,
+    /// Response header names explicitly forwarded to the client.
     pub http_response_pass_headers: Option<Vec<String>>,
+    /// Response header names stripped before returning to the client.
     pub http_response_drop_headers: Option<Vec<String>>,
 }
 
+/// Content validation rules for an HTTP response body.
 #[derive(Clone, Deserialize, Debug)]
 pub struct HttpResponseValidateContent {
+    /// Expected format of the response body.
     pub content_type: HttpResponseValidateContentType,
+    /// Maximum allowed nesting depth of structured data.
     pub max_nest_depth: Option<u32>,
 }
 
+/// Supported formats for HTTP response body validation.
 #[derive(Clone, Deserialize, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum HttpResponseValidateContentType {
@@ -58,6 +85,7 @@ pub enum HttpResponseValidateContentType {
     Xml,
 }
 
+/// Supported upstream protocols.
 #[derive(Clone, Deserialize, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum Protocol {
@@ -66,6 +94,7 @@ pub enum Protocol {
 }
 
 impl Protocol {
+    /// Returns the default port number for this protocol.
     pub fn as_u16(&self) -> u16 {
         match self {
             Protocol::Http => 80,
@@ -74,6 +103,7 @@ impl Protocol {
     }
 }
 
+/// Supported HTTP request methods.
 #[derive(Clone, Deserialize, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum HttpMethods {
