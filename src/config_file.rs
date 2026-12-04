@@ -52,18 +52,21 @@ pub struct HttpResponseValidateContent {
 }
 
 #[derive(Clone, Deserialize, Debug)]
+#[serde(rename_all = "snake_case")]
 pub enum HttpResponseValidateContentType {
     Json,
     Xml,
 }
 
 #[derive(Clone, Deserialize, Debug)]
+#[serde(rename_all = "snake_case")]
 pub enum Protocol {
     Http,
     Https,
 }
 
 #[derive(Clone, Deserialize, Debug)]
+#[serde(rename_all = "lowercase")]
 pub enum HttpMethods {
     GET,
     HEAD,
