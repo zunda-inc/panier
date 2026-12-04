@@ -4,6 +4,7 @@ use bytesize::ByteSize;
 use log::LevelFilter;
 use serde::Deserialize;
 use std::collections::HashMap;
+use enum_display::EnumDisplay;
 
 /// Root configuration for Panier.
 #[derive(Clone, Deserialize, Debug)]
@@ -78,7 +79,7 @@ pub struct HttpResponseValidateContent {
 }
 
 /// Supported formats for HTTP response body validation.
-#[derive(Clone, Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug, EnumDisplay)]
 #[serde(rename_all = "snake_case")]
 pub enum HttpResponseValidateContentType {
     Json,
@@ -86,7 +87,7 @@ pub enum HttpResponseValidateContentType {
 }
 
 /// Supported upstream protocols.
-#[derive(Clone, Deserialize, Debug, PartialEq)]
+#[derive(Clone, Deserialize, Debug, PartialEq, EnumDisplay)]
 #[serde(rename_all = "snake_case")]
 pub enum Protocol {
     Http,
@@ -104,7 +105,7 @@ impl Protocol {
 }
 
 /// Supported HTTP request methods.
-#[derive(Clone, Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug, EnumDisplay)]
 #[serde(rename_all = "lowercase")]
 pub enum HttpMethods {
     GET,
