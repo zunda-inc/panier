@@ -11,7 +11,7 @@ pub struct ConfigHost {
     pub config_host_type: ConfigHostType,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone, Copy)]
 pub enum ConfigHostType {
     IpAddress,
     HostName,
@@ -55,7 +55,7 @@ impl ConfigHost {
         })
     }
 
-    pub fn is_host_matches(self, host: impl Into<String>) -> Result<bool, ConfigHostError> {
+    pub fn is_host_matches(&self, host: impl Into<String>) -> Result<bool, ConfigHostError> {
         if self.config_host_type != ConfigHostType::HostName {
             return Err(ConfigHostError::WrongMatchUsagePattern {
                 host_name: host.into(),
