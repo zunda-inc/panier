@@ -33,9 +33,11 @@ impl ConfigHost {
         // first, check if it can be parsed as IP address(or it's CIDR range)
         let ip4net = Ipv4Net::from_str(&host)
             .ok()
+            // Convert to /32 if it does not have range
             .or_else(|| Ipv4Addr::from_str(&host).ok().map(Ipv4Net::from));
         let ip6net = Ipv6Net::from_str(&host)
             .ok()
+            // Convert to /128 if it does not have range
             .or_else(|| Ipv6Addr::from_str(&host).ok().map(Ipv6Net::from));
         let is_ip_address_range = ip4net.is_some() || ip6net.is_some();
         let is_host_name_pattern = HOST_NAME_WILD_PATTERN_RE.is_match(&host);
