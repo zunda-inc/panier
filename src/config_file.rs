@@ -4,7 +4,6 @@ use bytesize::ByteSize;
 use log::LevelFilter;
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::error::Error;
 
 #[derive(Clone, Deserialize, Debug)]
 #[serde(default)]
@@ -21,12 +20,6 @@ impl Default for PanierConfig {
             listen: ListenAddress::new("0.0.0.0:8080").unwrap(),
             log_level: LevelFilter::Info,
         }
-    }
-}
-
-impl PanierConfig {
-    pub fn validate(self) -> Result<(), Box<dyn Error>> {
-        Ok(())
     }
 }
 

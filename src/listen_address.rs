@@ -25,11 +25,20 @@ impl ListenAddress {
             .map_err(|_| ListenAddressError::InvalidFormat {
                 listen_address: listen_address.clone(),
             })?;
-        let address = listen_address[..separator_pos]
-            .parse::<IpAddr>()
-            .map_err(|_| ListenAddressError::InvalidFormat {
+        let address_str = &listen_address[..separator_pos];
+        let address =
+            address_str
+                .parse::<IpAddr>()
+                .map_err(|_| ListenAddressError::InvalidFormat {
+                    listen_address: listen_address.clone(),
+                })?;
+
+        // Check for IPv6 invalid formats
+        if address.is_ipv6() && (address_str.starts_with('[') || !address_str.ends_with(']')) {
+            return Err(ListenAddressError::InvalidFormat {
                 listen_address: listen_address.clone(),
-            })?;
+            });
+        }
 
         Ok(ListenAddress { address, port })
     }
