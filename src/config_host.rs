@@ -1,5 +1,6 @@
 use ipnet::{IpNet, Ipv4Net, Ipv6Net};
 use regex::Regex;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::str::FromStr;
 use std::sync::LazyLock;
 use thiserror::Error;
@@ -30,8 +31,12 @@ impl ConfigHost {
     pub fn new(host: impl Into<String>) -> Result<ConfigHost, ConfigHostError> {
         let host: String = host.into().trim().to_string();
         // first, check if it can be parsed as IP address(or it's CIDR range)
-        let ip4net = Ipv4Net::from_str(&host).ok();
-        let ip6net = Ipv6Net::from_str(&host).ok();
+        let ip4net = Ipv4Net::from_str(&host)
+            .ok()
+            .or_else(|| Ipv4Addr::from_str(&host).ok().map(Ipv4Net::from));
+        let ip6net = Ipv6Net::from_str(&host)
+            .ok()
+            .or_else(|| Ipv6Addr::from_str(&host).ok().map(Ipv6Net::from));
         let is_ip_address_range = ip4net.is_some() || ip6net.is_some();
         let is_host_name_pattern = HOST_NAME_WILD_PATTERN_RE.is_match(&host);
         let is_host = HOST_NAME_PATTERN_RE.is_match(&host);
@@ -43,15 +48,15 @@ impl ConfigHost {
         }
 
         Ok(ConfigHost {
-            host: host.into(),
+            host,
             ip4net,
             ip6net,
             config_host_type: if is_ip_address_range {
                 ConfigHostType::IpAddress
-            } else if is_host_name_pattern {
-                ConfigHostType::HostNamePattern
-            } else {
+            } else if is_host {
                 ConfigHostType::HostName
+            } else {
+                ConfigHostType::HostNamePattern
             },
         })
     }
