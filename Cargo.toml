@@ -21,6 +21,7 @@ ipnet = "2.12.3"
 regex = "1.13.2"
 wildmatch = "2.7.0"
 thiserror = "2.0.21"
+bytesize = { version = "2.7.0", features = ["serde"] }
 
 [dev-dependencies]
 rstest = "0.29.1"
