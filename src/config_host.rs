@@ -5,12 +5,17 @@ use std::sync::LazyLock;
 use thiserror::Error;
 
 pub struct ConfigHost {
-    host: String,
+    pub host: String,
     ip4net: Option<Ipv4Net>,
     ip6net: Option<Ipv6Net>,
-    pub is_ip_address_range: bool,
-    pub is_host_name_pattern: bool,
-    pub is_host: bool,
+    pub config_host_type: ConfigHostType,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum ConfigHostType {
+    IpAddress,
+    HostName,
+    HostNamePattern,
 }
 
 static HOST_NAME_PATTERN: &str = r"^(([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9\-\_]*[a-zA-Z0-9])\.)*([A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9\-]*[A-Za-z0-9])$";
@@ -40,10 +45,26 @@ impl ConfigHost {
             host: host.into(),
             ip4net,
             ip6net,
-            is_ip_address_range,
-            is_host_name_pattern: !is_ip_address_range && is_host_name_pattern,
-            is_host: !is_ip_address_range && !is_host_name_pattern && is_host,
+            config_host_type: if is_ip_address_range {
+                ConfigHostType::IpAddress
+            } else if is_host_name_pattern {
+                ConfigHostType::HostNamePattern
+            } else {
+                ConfigHostType::HostName
+            },
         })
+    }
+
+    pub fn is_host_matches(self, host: impl Into<String>) -> Result<bool, ConfigHostError> {
+        if self.config_host_type != ConfigHostType::HostName {
+            return Err(ConfigHostError::WrongMatchUsagePattern {
+                host_name: host.into(),
+                config_host_type: self.config_host_type,
+                expected_config_host_type: ConfigHostType::HostName,
+            });
+        }
+
+        Ok(self.host == host.into())
     }
 }
 
@@ -51,4 +72,12 @@ impl ConfigHost {
 pub enum ConfigHostError {
     #[error("Invalid host name: {host_name}")]
     InvalidHost { host_name: String },
+    #[error(
+        "Wrong match usage pattern: {host_name}, expected {expected_config_host_type:?}, got {config_host_type:?}"
+    )]
+    WrongMatchUsagePattern {
+        host_name: String,
+        config_host_type: ConfigHostType,
+        expected_config_host_type: ConfigHostType,
+    },
 }
