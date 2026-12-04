@@ -1,25 +1,25 @@
 use crate::config_host::ConfigHost;
+use crate::listen_address::ListenAddress;
+use bytesize::ByteSize;
 use log::LevelFilter;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::error::Error;
-use bytesize::ByteSize;
 
 #[derive(Clone, Deserialize, Debug)]
 #[serde(default)]
 pub struct PanierConfig {
     pub proxies: HashMap<String, Proxy>,
-    // バリデーションが必要
-    pub listen: String,
-    pub log_level: LevelFilter
+    pub listen: ListenAddress,
+    pub log_level: LevelFilter,
 }
 
 impl Default for PanierConfig {
     fn default() -> Self {
         PanierConfig {
             proxies: HashMap::new(),
-            listen: "0.0.0.0:8080".to_string(),
-            log_level: LevelFilter::Info
+            listen: ListenAddress::new("0.0.0.0:8080").unwrap(),
+            log_level: LevelFilter::Info,
         }
     }
 }
