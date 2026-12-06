@@ -1,7 +1,7 @@
-use ipnet::{IpNet, Ipv4Net, Ipv6Net};
+use ipnet::{Ipv4Net, Ipv6Net};
 use regex::Regex;
 use serde::Deserialize;
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::str::FromStr;
 use std::sync::LazyLock;
 use thiserror::Error;
@@ -78,7 +78,7 @@ impl ConfigHost {
         Ok(self.host == host.into())
     }
 
-    pub fn is_ip_address_in_range(&self, ip_address: IpNet) -> Result<bool, ConfigHostError> {
+    pub fn is_ip_address_in_range(&self, ip_address: IpAddr) -> Result<bool, ConfigHostError> {
         if self.config_host_type != ConfigHostType::IpAddress {
             return Err(ConfigHostError::WrongMatchUsagePattern {
                 host_name: ip_address.to_string(),
@@ -88,8 +88,8 @@ impl ConfigHost {
         }
 
         let in_range = match ip_address {
-            IpNet::V4(v4) => self.ip4net.is_some_and(|net| net.contains(&v4)),
-            IpNet::V6(v6) => self.ip6net.is_some_and(|net| net.contains(&v6)),
+            IpAddr::V4(v4) => self.ip4net.is_some_and(|net| net.contains(&v4)),
+            IpAddr::V6(v6) => self.ip6net.is_some_and(|net| net.contains(&v6)),
         };
 
         Ok(in_range)
@@ -111,14 +111,19 @@ impl ConfigHost {
         Ok(WildMatch::new(&self.host).matches(&hostname))
     }
 
-    pub fn is_match_from_host_str(&self, url_host: impl Into<String>) -> Result<bool, ConfigHostError> {
+    pub fn is_match_from_host_str(
+        &self,
+        url_host: impl Into<String>,
+    ) -> Result<bool, ConfigHostError> {
         let url_host = url_host.into();
 
         match self.config_host_type {
             ConfigHostType::IpAddress => {
-                // Try parse as IP address
-                let ip_address = IpNet::from_str(&url_host);
-                match ip_address {
+                let host = url_host
+                    .strip_prefix('[')
+                    .and_then(|s| s.strip_suffix(']'))
+                    .unwrap_or(&url_host);
+                match IpAddr::from_str(host) {
                     Ok(ip_address) => self.is_ip_address_in_range(ip_address),
                     Err(_) => Ok(false),
                 }

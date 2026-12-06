@@ -1,4 +1,3 @@
-use ipnet::IpNet;
 use panier::config_host::{ConfigHost, ConfigHostError, ConfigHostType};
 use rstest::rstest;
 use std::net::IpAddr;
@@ -119,74 +118,56 @@ fn test_is_host_matches_wrong_type(
 
 #[rstest]
 // Single IPv4 (converted to /32 internally)
-#[case::ipv4_single_exact("192.168.1.10", "192.168.1.10/32", true)]
-#[case::ipv4_single_different("192.168.1.10", "192.168.1.11/32", false)]
-#[case::ipv4_single_broader_subnet("192.168.1.10", "192.168.1.0/24", false)]
-#[case::ipv4_single_against_ipv6("192.168.1.10", "::1/128", false)]
+#[case::ipv4_single_exact("192.168.1.10", "192.168.1.10", true)]
+#[case::ipv4_single_different("192.168.1.10", "192.168.1.11", false)]
+#[case::ipv4_single_against_ipv6("192.168.1.10", "::1", false)]
 // IPv4 CIDR range
-#[case::ipv4_cidr_network_addr("192.168.1.0/24", "192.168.1.0/32", true)]
-#[case::ipv4_cidr_host_in_range("192.168.1.0/24", "192.168.1.42/32", true)]
-#[case::ipv4_cidr_broadcast_addr("192.168.1.0/24", "192.168.1.255/32", true)]
-#[case::ipv4_cidr_smaller_subnet("192.168.1.0/24", "192.168.1.128/25", true)]
-#[case::ipv4_cidr_identical_subnet("192.168.1.0/24", "192.168.1.0/24", true)]
-#[case::ipv4_cidr_larger_supernet("192.168.1.0/24", "192.168.0.0/16", false)]
-#[case::ipv4_cidr_outside_range("192.168.1.0/24", "192.168.2.1/32", false)]
-#[case::ipv4_cidr_against_ipv6("192.168.1.0/24", "2001:db8::1/128", false)]
-#[case::ipv4_all_matches_v4("0.0.0.0/0", "8.8.8.8/32", true)]
-#[case::ipv4_all_rejects_v6("0.0.0.0/0", "::1/128", false)]
+#[case::ipv4_cidr_network_addr("192.168.1.0/24", "192.168.1.0", true)]
+#[case::ipv4_cidr_host_in_range("192.168.1.0/24", "192.168.1.42", true)]
+#[case::ipv4_cidr_broadcast_addr("192.168.1.0/24", "192.168.1.255", true)]
+#[case::ipv4_cidr_outside_range("192.168.1.0/24", "192.168.2.1", false)]
+#[case::ipv4_cidr_8_in_range("10.0.0.0/8", "10.25.30.40", true)]
+#[case::ipv4_cidr_8_outside_range("10.0.0.0/8", "11.0.0.1", false)]
+#[case::ipv4_cidr_against_ipv6("192.168.1.0/24", "2001:db8::1", false)]
+#[case::ipv4_all_matches_v4("0.0.0.0/0", "8.8.8.8", true)]
+#[case::ipv4_all_rejects_v6("0.0.0.0/0", "::1", false)]
 // Single IPv6 (converted to /128 internally)
-#[case::ipv6_single_exact("::1", "::1/128", true)]
-#[case::ipv6_single_different("::1", "::2/128", false)]
-#[case::ipv6_single_broader_subnet("2001:db8::1", "2001:db8::/32", false)]
-#[case::ipv6_single_against_ipv4("::1", "127.0.0.1/32", false)]
+#[case::ipv6_single_exact("::1", "::1", true)]
+#[case::ipv6_single_different("::1", "::2", false)]
+#[case::ipv6_single_against_ipv4("::1", "127.0.0.1", false)]
 // IPv6 CIDR range
-#[case::ipv6_cidr_host_in_range("2001:db8::/32", "2001:db8::1/128", true)]
-#[case::ipv6_cidr_smaller_subnet("2001:db8::/32", "2001:db8:abcd::/48", true)]
-#[case::ipv6_cidr_identical_subnet("2001:db8::/32", "2001:db8::/32", true)]
-#[case::ipv6_cidr_larger_supernet("2001:db8::/32", "2001:db8::/16", false)]
-#[case::ipv6_cidr_outside_range("2001:db8::/32", "2001:db9::1/128", false)]
-#[case::ipv6_cidr_against_ipv4("2001:db8::/32", "192.168.1.1/32", false)]
-#[case::ipv6_all_matches_v6("::/0", "2001:db8::1/128", true)]
-#[case::ipv6_all_rejects_v4("::/0", "10.0.0.1/32", false)]
+#[case::ipv6_cidr_host_in_range("2001:db8::/32", "2001:db8::1", true)]
+#[case::ipv6_cidr_subnet_host_in_range("2001:db8::/32", "2001:db8:abcd::1", true)]
+#[case::ipv6_cidr_outside_range("2001:db8::/32", "2001:db9::1", false)]
+#[case::ipv6_cidr_8_in_range("fd00::/8", "fd12:3456::1", true)]
+#[case::ipv6_cidr_8_outside_range("fd00::/8", "fe80::1", false)]
+#[case::ipv6_cidr_against_ipv4("2001:db8::/32", "192.168.1.1", false)]
+#[case::ipv6_all_matches_v6("::/0", "2001:db8::1", true)]
+#[case::ipv6_all_rejects_v4("::/0", "10.0.0.1", false)]
 fn test_is_ip_address_in_range(
-    #[case] configured: &str,
-    #[case] target_net: &str,
-    #[case] expected: bool,
-) {
-    let config_host = ConfigHost::new(configured).unwrap();
-    let ip_net = IpNet::from_str(target_net).unwrap();
-    assert_eq!(config_host.is_ip_address_in_range(ip_net), Ok(expected));
-}
-
-#[rstest]
-#[case::ipv4_from_ipaddr("10.0.0.0/8", "10.25.30.40", true)]
-#[case::ipv4_from_ipaddr_outside("10.0.0.0/8", "11.0.0.1", false)]
-#[case::ipv6_from_ipaddr("fd00::/8", "fd12:3456::1", true)]
-#[case::ipv6_from_ipaddr_outside("fd00::/8", "fe80::1", false)]
-fn test_is_ip_address_in_range_from_ip_addr(
     #[case] configured: &str,
     #[case] target_ip: &str,
     #[case] expected: bool,
 ) {
     let config_host = ConfigHost::new(configured).unwrap();
-    let ip_net = IpNet::from(IpAddr::from_str(target_ip).unwrap());
-    assert_eq!(config_host.is_ip_address_in_range(ip_net), Ok(expected));
+    let ip_addr = IpAddr::from_str(target_ip).unwrap();
+    assert_eq!(config_host.is_ip_address_in_range(ip_addr), Ok(expected));
 }
 
 #[rstest]
-#[case::hostname("example.com", "192.168.1.1/32", ConfigHostType::HostName)]
-#[case::pattern("*.example.com", "192.168.1.1/32", ConfigHostType::HostNamePattern)]
+#[case::hostname("example.com", "192.168.1.1", ConfigHostType::HostName)]
+#[case::pattern("*.example.com", "192.168.1.1", ConfigHostType::HostNamePattern)]
 fn test_is_ip_address_in_range_wrong_type(
     #[case] configured: &str,
-    #[case] target_net: &str,
+    #[case] target_ip: &str,
     #[case] actual_type: ConfigHostType,
 ) {
     let config_host = ConfigHost::new(configured).unwrap();
-    let ip_net = IpNet::from_str(target_net).unwrap();
+    let ip_addr = IpAddr::from_str(target_ip).unwrap();
     assert_eq!(
-        config_host.is_ip_address_in_range(ip_net),
+        config_host.is_ip_address_in_range(ip_addr),
         Err(ConfigHostError::WrongMatchUsagePattern {
-            host_name: target_net.to_string(),
+            host_name: target_ip.to_string(),
             config_host_type: actual_type,
             expected_config_host_type: ConfigHostType::IpAddress,
         })
@@ -245,6 +226,87 @@ fn test_is_host_name_pattern_matches_wrong_type(
             expected_config_host_type: ConfigHostType::HostNamePattern,
         })
     );
+}
+
+#[rstest]
+// IpAddress: single IPv4
+#[case::ipv4_single_exact("192.168.1.10", "192.168.1.10", true)]
+#[case::ipv4_single_different("192.168.1.10", "192.168.1.11", false)]
+#[case::ipv4_single_against_ipv6("192.168.1.10", "[::1]", false)]
+#[case::ipv4_single_against_hostname("192.168.1.10", "example.com", false)]
+// IpAddress: IPv4 CIDR
+#[case::ipv4_cidr_network_addr("192.168.1.0/24", "192.168.1.0", true)]
+#[case::ipv4_cidr_in_range("192.168.1.0/24", "192.168.1.42", true)]
+#[case::ipv4_cidr_broadcast_addr("192.168.1.0/24", "192.168.1.255", true)]
+#[case::ipv4_cidr_outside_range("192.168.1.0/24", "192.168.2.1", false)]
+#[case::ipv4_cidr_against_ipv6("192.168.1.0/24", "[2001:db8::1]", false)]
+#[case::ipv4_cidr_against_hostname("192.168.1.0/24", "example.com", false)]
+#[case::ipv4_all_matches_v4("0.0.0.0/0", "8.8.8.8", true)]
+#[case::ipv4_all_rejects_v6("0.0.0.0/0", "[::1]", false)]
+// IpAddress: single IPv6 & IPv6 CIDR (bracketed as in URL host)
+#[case::ipv6_single_exact("::1", "[::1]", true)]
+#[case::ipv6_single_different("::1", "[::2]", false)]
+#[case::ipv6_single_against_ipv4("::1", "127.0.0.1", false)]
+#[case::ipv6_single_against_hostname("::1", "localhost", false)]
+#[case::ipv6_cidr_in_range("2001:db8::/32", "[2001:db8::1]", true)]
+#[case::ipv6_cidr_subnet_in_range("2001:db8::/32", "[2001:db8:abcd::1]", true)]
+#[case::ipv6_cidr_outside_range("2001:db8::/32", "[2001:db9::1]", false)]
+#[case::ipv6_cidr_against_ipv4("2001:db8::/32", "192.168.1.1", false)]
+#[case::ipv6_cidr_against_hostname("2001:db8::/32", "example.com", false)]
+#[case::ipv6_all_matches_v6("::/0", "[2001:db8::1]", true)]
+#[case::ipv6_all_rejects_v4("::/0", "10.0.0.1", false)]
+// HostName
+#[case::hostname_exact("example.com", "example.com", true)]
+#[case::hostname_localhost("localhost", "localhost", true)]
+#[case::hostname_different_domain("example.com", "example.org", false)]
+#[case::hostname_subdomain_mismatch("example.com", "sub.example.com", false)]
+#[case::hostname_root_mismatch("sub.example.com", "example.com", false)]
+#[case::hostname_against_ipv4("example.com", "192.168.1.1", false)]
+#[case::hostname_against_ipv6("example.com", "[::1]", false)]
+// HostNamePattern
+#[case::pattern_leading_star_match("*.example.com", "sub.example.com", true)]
+#[case::pattern_nested_sub_match("*.example.com", "a.b.example.com", true)]
+#[case::pattern_root_mismatch("*.example.com", "example.com", false)]
+#[case::pattern_wrong_tld("*.example.com", "sub.example.org", false)]
+#[case::pattern_against_ipv4("*.example.com", "192.168.1.1", false)]
+#[case::pattern_against_ipv6("*.example.com", "[::1]", false)]
+#[case::pattern_question_match("api-?.example.com", "api-1.example.com", true)]
+#[case::pattern_question_mismatch("api-?.example.com", "api-12.example.com", false)]
+#[case::pattern_star_matches_hostname("*", "example.com", true)]
+#[case::pattern_star_matches_ipv4("*", "192.168.1.1", true)]
+#[case::pattern_star_matches_ipv6("*", "[::1]", true)]
+fn test_is_match_from_host_str(
+    #[case] configured: &str,
+    #[case] url_host: &str,
+    #[case] expected: bool,
+) {
+    let config_host = ConfigHost::new(configured).unwrap();
+    assert_eq!(config_host.is_match_from_host_str(url_host), Ok(expected));
+    assert_eq!(
+        config_host.is_match_from_host_str(url_host.to_string()),
+        Ok(expected)
+    );
+}
+
+#[rstest]
+#[case::url_ipv4_in_cidr("192.168.1.0/24", "http://192.168.1.42:8080/api", true)]
+#[case::url_ipv4_outside_cidr("192.168.1.0/24", "http://10.0.0.1:8080/api", false)]
+#[case::url_ipv6_loopback("::1", "http://[::1]:3000/health", true)]
+#[case::url_ipv6_in_cidr("2001:db8::/32", "https://[2001:db8::42]:8443/v1", true)]
+#[case::url_ipv6_outside_cidr("2001:db8::/32", "https://[2001:db9::1]/v1", false)]
+#[case::url_hostname_exact("example.com", "https://example.com:443/path?q=1", true)]
+#[case::url_hostname_mismatch("example.com", "https://api.example.com/path", false)]
+#[case::url_pattern_match("*.example.com", "https://api.example.com/path", true)]
+#[case::url_pattern_mismatch("*.example.com", "https://example.com/path", false)]
+fn test_is_match_from_host_str_with_parsed_url(
+    #[case] configured: &str,
+    #[case] raw_url: &str,
+    #[case] expected: bool,
+) {
+    let config_host = ConfigHost::new(configured).unwrap();
+    let parsed = url::Url::parse(raw_url).unwrap();
+    let host_str = parsed.host_str().unwrap();
+    assert_eq!(config_host.is_match_from_host_str(host_str), Ok(expected));
 }
 
 #[test]
