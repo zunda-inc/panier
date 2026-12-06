@@ -1,4 +1,5 @@
 use crate::config_file::{Protocol, Proxy};
+use crate::config_host::{ConfigHost, ConfigHostType};
 use thiserror::Error;
 use url::Url;
 
@@ -10,6 +11,10 @@ pub enum BeforeRequestInspectionErrors {
     ProtocolNotSupported { requested_protocol: String },
     #[error("Port {requested_port} is not allowed")]
     PortNotAllowed { requested_port: u16 },
+    #[error("Host {requested_host} is not allowed")]
+    HostNotAllowed { requested_host: String },
+    #[error("Host from url `{url}` is unknown")]
+    HostUnknown { url: Url },
 }
 
 fn extract_url_protocol(url: &Url) -> Result<Protocol, BeforeRequestInspectionErrors> {
@@ -94,6 +99,54 @@ pub fn check_is_allowed_port_before_request(
             if !s.contains(&url_port) {
                 return Err(BeforeRequestInspectionErrors::PortNotAllowed {
                     requested_port: url_port,
+                });
+            }
+        }
+        None => {}
+    }
+
+    Ok(())
+}
+
+pub fn check_is_allowed_host_pattern(
+    proxy: &Proxy,
+    url: &Url,
+) -> Result<(), BeforeRequestInspectionErrors> {
+    let allow_hosts = &proxy.allow_hosts;
+    let deny_hosts = &proxy.deny_hosts;
+
+    let url_host = match url.host_str() {
+        Some(s) => s,
+        None => {
+            return Err(BeforeRequestInspectionErrors::HostUnknown { url: url.clone() });
+        }
+    };
+
+    if allow_hosts.is_none() && deny_hosts.is_none() {
+        return Ok(());
+    }
+
+    match deny_hosts {
+        Some(s) => {
+            if s.iter()
+                .any(|ch| ch.is_match_from_host_str(url_host).unwrap_or(false))
+            {
+                return Err(BeforeRequestInspectionErrors::HostNotAllowed {
+                    requested_host: url_host.to_string(),
+                });
+            }
+        }
+        None => {}
+    }
+
+    match allow_hosts {
+        Some(s) => {
+            if !s
+                .iter()
+                .any(|ch| ch.is_match_from_host_str(url_host).unwrap_or(false))
+            {
+                return Err(BeforeRequestInspectionErrors::HostNotAllowed {
+                    requested_host: url_host.to_string(),
                 });
             }
         }

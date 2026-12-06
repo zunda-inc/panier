@@ -110,6 +110,23 @@ impl ConfigHost {
 
         Ok(WildMatch::new(&self.host).matches(&hostname))
     }
+
+    pub fn is_match_from_host_str(&self, url_host: impl Into<String>) -> Result<bool, ConfigHostError> {
+        let url_host = url_host.into();
+
+        match self.config_host_type {
+            ConfigHostType::IpAddress => {
+                // Try parse as IP address
+                let ip_address = IpNet::from_str(&url_host);
+                match ip_address {
+                    Ok(ip_address) => self.is_ip_address_in_range(ip_address),
+                    Err(_) => Ok(false),
+                }
+            }
+            ConfigHostType::HostName => self.is_host_matches(url_host),
+            ConfigHostType::HostNamePattern => self.is_host_name_pattern_matches(url_host),
+        }
+    }
 }
 
 impl TryFrom<String> for ConfigHost {
