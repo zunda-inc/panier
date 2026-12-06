@@ -25,14 +25,14 @@ fn filter_headers(
     let mut filtered = HeaderMap::new();
 
     for (name, value) in headers {
-        let is_dropped = match drop_headers.as_ref() {
+        let is_dropped = match drop_headers {
             Some(drop_headers) => drop_headers
                 .iter()
                 .any(|h| h.eq_ignore_ascii_case(name.as_str())),
             None => false,
         };
 
-        let is_passed = match pass_headers.as_ref() {
+        let is_passed = match pass_headers {
             Some(pass_headers) => pass_headers
                 .iter()
                 .any(|h| h.eq_ignore_ascii_case(name.as_str())),
