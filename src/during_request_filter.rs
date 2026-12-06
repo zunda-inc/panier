@@ -25,12 +25,19 @@ fn filter_headers(
     let mut filtered = HeaderMap::new();
 
     for (name, value) in headers {
-        let is_dropped = drop_headers
-            .as_ref()
-            .is_some_and(|list| list.iter().any(|h| h.eq_ignore_ascii_case(name.as_str())));
-        let is_passed = pass_headers
-            .as_ref()
-            .is_none_or(|list| list.iter().any(|h| h.eq_ignore_ascii_case(name.as_str())));
+        let is_dropped = match drop_headers.as_ref() {
+            Some(drop_headers) => drop_headers
+                .iter()
+                .any(|h| h.eq_ignore_ascii_case(name.as_str())),
+            None => false,
+        };
+
+        let is_passed = match pass_headers.as_ref() {
+            Some(pass_headers) => pass_headers
+                .iter()
+                .any(|h| h.eq_ignore_ascii_case(name.as_str())),
+            None => true,
+        };
 
         if !is_dropped && is_passed {
             filtered.append(name.clone(), value.clone());
