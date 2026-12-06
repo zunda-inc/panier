@@ -105,7 +105,7 @@ impl Protocol {
 }
 
 /// Supported HTTP request methods.
-#[derive(Clone, Deserialize, Debug, EnumDisplay)]
+#[derive(Clone, Deserialize, Debug, PartialEq, EnumDisplay)]
 #[serde(rename_all = "lowercase")]
 pub enum HttpMethods {
     GET,

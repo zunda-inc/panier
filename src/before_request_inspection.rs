@@ -1,5 +1,4 @@
-use crate::config_file::{Protocol, Proxy};
-use crate::config_host::{ConfigHost, ConfigHostType};
+use crate::config_file::{HttpMethods, Protocol, Proxy};
 use thiserror::Error;
 use url::Url;
 
@@ -15,6 +14,8 @@ pub enum BeforeRequestInspectionErrors {
     HostNotAllowed { requested_host: String },
     #[error("Host from url `{url}` is unknown")]
     HostUnknown { url: Url },
+    #[error("HTTP method {requested_method} is not allowed")]
+    HttpMethodNotAllowed { requested_method: HttpMethods },
 }
 
 fn extract_url_protocol(url: &Url) -> Result<Protocol, BeforeRequestInspectionErrors> {
@@ -147,6 +148,42 @@ pub fn check_is_allowed_host_pattern(
             {
                 return Err(BeforeRequestInspectionErrors::HostNotAllowed {
                     requested_host: url_host.to_string(),
+                });
+            }
+        }
+        None => {}
+    }
+
+    Ok(())
+}
+
+pub fn check_is_allowed_http_methods(
+    proxy: &Proxy,
+    http_method: &HttpMethods,
+) -> Result<(), BeforeRequestInspectionErrors> {
+    let allow_methods = &proxy.http_allow_methods;
+    let deny_methods = &proxy.http_deny_methods;
+
+    if allow_methods.is_none() && deny_methods.is_none() {
+        return Ok(());
+    }
+
+    match deny_methods {
+        Some(s) => {
+            if s.contains(http_method) {
+                return Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
+                    requested_method: http_method.clone(),
+                });
+            }
+        }
+        None => {}
+    }
+
+    match allow_methods {
+        Some(s) => {
+            if !s.contains(http_method) {
+                return Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
+                    requested_method: http_method.clone(),
                 });
             }
         }
