@@ -275,15 +275,15 @@ fn test_is_host_name_pattern_matches_wrong_type(
 #[case::pattern_star_matches_hostname("*", "example.com", true)]
 #[case::pattern_star_matches_ipv4("*", "192.168.1.1", true)]
 #[case::pattern_star_matches_ipv6("*", "[::1]", true)]
-fn test_is_match_from_host_str(
+fn test_is_match_from_url_host_str(
     #[case] configured: &str,
     #[case] url_host: &str,
     #[case] expected: bool,
 ) {
     let config_host = ConfigHost::new(configured).unwrap();
-    assert_eq!(config_host.is_match_from_host_str(url_host), Ok(expected));
+    assert_eq!(config_host.is_match_from_url_host_str(url_host), Ok(expected));
     assert_eq!(
-        config_host.is_match_from_host_str(url_host.to_string()),
+        config_host.is_match_from_url_host_str(url_host.to_string()),
         Ok(expected)
     );
 }
@@ -298,7 +298,7 @@ fn test_is_match_from_host_str(
 #[case::url_hostname_mismatch("example.com", "https://api.example.com/path", false)]
 #[case::url_pattern_match("*.example.com", "https://api.example.com/path", true)]
 #[case::url_pattern_mismatch("*.example.com", "https://example.com/path", false)]
-fn test_is_match_from_host_str_with_parsed_url(
+fn test_is_match_from_url_host_str_with_parsed_url(
     #[case] configured: &str,
     #[case] raw_url: &str,
     #[case] expected: bool,
@@ -306,7 +306,7 @@ fn test_is_match_from_host_str_with_parsed_url(
     let config_host = ConfigHost::new(configured).unwrap();
     let parsed = url::Url::parse(raw_url).unwrap();
     let host_str = parsed.host_str().unwrap();
-    assert_eq!(config_host.is_match_from_host_str(host_str), Ok(expected));
+    assert_eq!(config_host.is_match_from_url_host_str(host_str), Ok(expected));
 }
 
 #[test]

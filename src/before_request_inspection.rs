@@ -129,7 +129,7 @@ pub fn check_is_allowed_host_pattern(
     match deny_hosts {
         Some(s) => {
             if s.iter()
-                .any(|ch| ch.is_match_from_host_str(url_host).unwrap_or(false))
+                .any(|ch| ch.is_match_from_url_host_str(url_host).unwrap_or(false))
             {
                 return Err(BeforeRequestInspectionErrors::HostNotAllowed {
                     requested_host: url_host.to_string(),
@@ -143,7 +143,7 @@ pub fn check_is_allowed_host_pattern(
         Some(s) => {
             if !s
                 .iter()
-                .any(|ch| ch.is_match_from_host_str(url_host).unwrap_or(false))
+                .any(|ch| ch.is_match_from_url_host_str(url_host).unwrap_or(false))
             {
                 return Err(BeforeRequestInspectionErrors::HostNotAllowed {
                     requested_host: url_host.to_string(),

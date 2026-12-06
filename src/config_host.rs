@@ -111,7 +111,7 @@ impl ConfigHost {
         Ok(WildMatch::new(&self.host).matches(&hostname))
     }
 
-    pub fn is_match_from_host_str(
+    pub fn is_match_from_url_host_str(
         &self,
         url_host: impl Into<String>,
     ) -> Result<bool, ConfigHostError> {
