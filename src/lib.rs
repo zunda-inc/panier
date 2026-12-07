@@ -9,3 +9,4 @@ pub mod request_handler;
 pub mod http_errors;
 pub mod before_request_inspection;
 pub mod during_request_filter;
+pub mod after_request_inspection;
