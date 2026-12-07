@@ -45,19 +45,42 @@ pub async fn check_is_allowed_ip_address(
 
     match deny_hosts {
         Some(deny_hosts) => {
-            // target_resolved_resultsの結果の一つでもdeny_hostsに入っていれば拒否する
+            for ip_address in target_resolved_results.iter() {
+                if is_ip_matched_in_config_hosts(ip_address, deny_hosts, resolved_hosts) {
+                    return Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address });
+                }
+            }
         }
         None => {}
     };
 
     match allow_hosts {
         Some(allow_hosts) => {
-            // target_resolved_resultsの結果全てがallow_hostsに入ってなければ許可しない
+            for ip_address in target_resolved_results.iter() {
+                if !is_ip_matched_in_config_hosts(ip_address, allow_hosts, resolved_hosts) {
+                    return Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address });
+                }
+            }
         }
         None => {}
     }
 
     Ok(())
+}
+
+fn is_ip_matched_in_config_hosts(
+    ip_address: IpAddr,
+    config_hosts: &[ConfigHost],
+    resolved_hosts: &HashMap<String, LookupIp>,
+) -> bool {
+    config_hosts.iter().any(|config_host| match config_host {
+        ConfigHost::IpAddress(config_ip) => config_ip.is_ip_address_in_range(ip_address),
+        ConfigHost::HostName(config_host_name) => resolved_hosts
+            .get(config_host_name.as_str())
+            .is_some_and(|lookup| lookup.iter().any(|resolved_ip| resolved_ip == ip_address)),
+        // Won't check host name pattern on this phase(Should be checked on before_request_inspection and during redirect)
+        ConfigHost::HostNamePattern(_) => false,
+    })
 }
 
 impl ConfigHostName {
