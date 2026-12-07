@@ -76,7 +76,7 @@ impl Proxy {
 }
 
 /// Content validation rules for an HTTP response body.
-#[derive(Clone, Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug, PartialEq)]
 pub struct HttpResponseValidateContent {
     /// Expected format of the response body.
     pub content_type: HttpResponseValidateContentType,
@@ -85,7 +85,7 @@ pub struct HttpResponseValidateContent {
 }
 
 /// Supported formats for HTTP response body validation.
-#[derive(Clone, Deserialize, Debug, EnumDisplay)]
+#[derive(Clone, Deserialize, Debug, PartialEq, EnumDisplay)]
 #[serde(rename_all = "snake_case")]
 pub enum HttpResponseValidateContentType {
     Json,
