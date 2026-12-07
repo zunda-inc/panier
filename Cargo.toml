@@ -28,6 +28,7 @@ axum-valid = { version = "0.25.0", default-features = false, features = ["basic"
 validify = "2.0.0"
 enum-display = "0.2.1"
 serde_json = "1.0.154"
+jiter = { version = "0.19.0", default-features = false, features = ["serde"] }
 roxmltree = "0.21.2"
 
 [dev-dependencies]

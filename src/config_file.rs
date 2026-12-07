@@ -1,10 +1,10 @@
 use crate::config_host::ConfigHost;
 use crate::listen_address::ListenAddress;
 use bytesize::ByteSize;
+use enum_display::EnumDisplay;
 use log::LevelFilter;
 use serde::Deserialize;
 use std::collections::HashMap;
-use enum_display::EnumDisplay;
 
 /// Root configuration for Panier.
 #[derive(Clone, Deserialize, Debug)]
@@ -80,8 +80,10 @@ impl Proxy {
 pub struct HttpResponseValidateContent {
     /// Expected format of the response body.
     pub content_type: HttpResponseValidateContentType,
-    /// Maximum allowed nesting depth of structured data.
+    /// Maximum allowed nesting depth of JSON data.
     pub max_nest_depth: Option<u32>,
+    /// Maximum allowed number of nodes in XML data.
+    pub max_nodes: Option<u32>,
 }
 
 /// Supported formats for HTTP response body validation.

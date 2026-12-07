@@ -131,6 +131,7 @@ proxies:
   xml_feed:
     http_response_validate_content:
       content_type: xml
+      max_nodes: 1000
 "#;
 
     let config: PanierConfig = yaml_serde::from_str(yaml).expect("should deserialize full config");
@@ -208,6 +209,7 @@ proxies:
         HttpResponseValidateContentType::Json
     ));
     assert_eq!(validate.max_nest_depth, Some(16));
+    assert_eq!(validate.max_nodes, None);
 
     assert_eq!(
         api.http_response_pass_headers.as_deref(),
@@ -228,6 +230,7 @@ proxies:
         HttpResponseValidateContentType::Xml
     ));
     assert_eq!(xml_validate.max_nest_depth, None);
+    assert_eq!(xml_validate.max_nodes, Some(1000));
 }
 
 #[test]
@@ -290,15 +293,16 @@ fn test_deserialize_invalid_http_method_fails(#[case] input: &str) {
 }
 
 #[rstest]
-#[case::json_without_depth("content_type: json\n", true, None)]
-#[case::json_with_depth("content_type: json\nmax_nest_depth: 32\n", true, Some(32))]
-#[case::json_with_zero_depth("content_type: json\nmax_nest_depth: 0\n", true, Some(0))]
-#[case::xml_without_depth("content_type: xml\n", false, None)]
-#[case::xml_with_depth("content_type: xml\nmax_nest_depth: 8\n", false, Some(8))]
+#[case::json_without_limits("content_type: json\n", true, None, None)]
+#[case::json_with_depth("content_type: json\nmax_nest_depth: 32\n", true, Some(32), None)]
+#[case::json_with_zero_depth("content_type: json\nmax_nest_depth: 0\n", true, Some(0), None)]
+#[case::xml_without_limits("content_type: xml\n", false, None, None)]
+#[case::xml_with_max_nodes("content_type: xml\nmax_nodes: 1000\n", false, None, Some(1000))]
 fn test_deserialize_validate_content_valid(
     #[case] yaml: &str,
     #[case] expect_json: bool,
     #[case] expected_depth: Option<u32>,
+    #[case] expected_nodes: Option<u32>,
 ) {
     let parsed: HttpResponseValidateContent =
         yaml_serde::from_str(yaml).expect("should deserialize HttpResponseValidateContent");
@@ -315,6 +319,7 @@ fn test_deserialize_validate_content_valid(
         ));
     }
     assert_eq!(parsed.max_nest_depth, expected_depth);
+    assert_eq!(parsed.max_nodes, expected_nodes);
 }
 
 #[rstest]
@@ -323,6 +328,7 @@ fn test_deserialize_validate_content_valid(
 #[case::uppercase_xml("content_type: XML\n")]
 #[case::unsupported_html("content_type: html\n")]
 #[case::negative_nest_depth("content_type: json\nmax_nest_depth: -1\n")]
+#[case::negative_max_nodes("content_type: xml\nmax_nodes: -1\n")]
 fn test_deserialize_validate_content_invalid_fails(#[case] yaml: &str) {
     let result = yaml_serde::from_str::<HttpResponseValidateContent>(yaml);
     assert!(result.is_err());
