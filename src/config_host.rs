@@ -80,6 +80,10 @@ impl ConfigHostName {
     pub fn as_str(&self) -> &str {
         &self.host
     }
+    
+    pub fn as_string(&self) -> String {
+        self.host.clone()
+    }
 
     pub fn is_host_matches(&self, host: impl AsRef<str>) -> bool {
         self.host == host.as_ref()

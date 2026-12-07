@@ -12,3 +12,4 @@ pub mod during_request_filter;
 pub mod after_request_inspection;
 pub mod reqwest_dns_resolver;
 pub mod during_request_inspection;
+pub mod dns;
