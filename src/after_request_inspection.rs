@@ -15,7 +15,7 @@ pub enum AfterRequestInspectionErrors {
         expected_content_type: HttpResponseValidateContentType,
     },
     #[error("Response content nest depth exceeds maximum allowed depth {max_nest_depth}")]
-    MaxNestDepthExceeded { max_nest_depth: u32 },
+    MaxNestDepthExceeded { max_nest_depth: usize },
     #[error("Response content node count exceeds maximum allowed nodes {max_nodes}")]
     MaxNodesExceeded { max_nodes: u32 },
 }
@@ -70,17 +70,20 @@ pub fn validate_response_content(
     }
 }
 
+const DEFAULT_RECURSION_LIMIT: usize = 200;
+
 fn validate_json(
     body: &[u8],
     max_nest_depth: Option<u32>,
 ) -> Result<(), AfterRequestInspectionErrors> {
-    let mut de = JiterDeserializer::new(body);
-    if let Some(limit) = max_nest_depth {
-        de = de.with_recursion_limit(limit as usize);
-    }
+    let max_nest_depth = match max_nest_depth {
+        Some(max_nest_depth) => usize::try_from(max_nest_depth).unwrap(),
+        None => DEFAULT_RECURSION_LIMIT,
+    };
+    let mut de = JiterDeserializer::new(body).with_recursion_limit(max_nest_depth);
 
-    let map_err = |err: jiter::serde::Error| match (err, max_nest_depth) {
-        (jiter::serde::Error::Syntax(json_err), Some(max_nest_depth))
+    let map_err = |err: jiter::serde::Error| match err {
+        jiter::serde::Error::Syntax(json_err)
             if json_err.error_type == JsonErrorType::RecursionLimitExceeded =>
         {
             AfterRequestInspectionErrors::MaxNestDepthExceeded { max_nest_depth }
