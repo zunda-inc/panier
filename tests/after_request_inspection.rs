@@ -4,10 +4,6 @@ use panier::after_request_inspection::{
 use panier::config_file::Proxy;
 use rstest::rstest;
 
-fn empty_proxy() -> Proxy {
-    yaml_serde::from_str("{}").unwrap()
-}
-
 #[rstest]
 #[case::both_none_allows_any_code(None, None, 500, Ok(()))]
 #[case::deny_only_blocks_matched(
@@ -36,7 +32,7 @@ fn test_check_is_allowed_response_code(
     #[case] response_code: u16,
     #[case] expected: Result<(), AfterRequestInspectionErrors>,
 ) {
-    let mut proxy = empty_proxy();
+    let mut proxy = Proxy::new();
     proxy.http_response_allow_status_codes = allow_codes;
     proxy.http_response_deny_status_codes = deny_codes;
 

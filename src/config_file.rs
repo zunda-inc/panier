@@ -29,7 +29,7 @@ impl Default for PanierConfig {
 }
 
 /// Filtering and validation rules for a single proxy profile.
-#[derive(Clone, Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug, Default)]
 pub struct Proxy {
     /// Allowed upstream URL schemes.
     pub allow_protocols: Option<Vec<Protocol>>,
@@ -67,6 +67,12 @@ pub struct Proxy {
     pub http_response_pass_headers: Option<Vec<String>>,
     /// Response header names stripped before returning to the client.
     pub http_response_drop_headers: Option<Vec<String>>,
+}
+
+impl Proxy {
+    pub fn new() -> Self {
+        Self::default()
+    }
 }
 
 /// Content validation rules for an HTTP response body.

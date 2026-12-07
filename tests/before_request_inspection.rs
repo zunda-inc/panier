@@ -7,10 +7,6 @@ use panier::config_host::ConfigHost;
 use rstest::rstest;
 use url::Url;
 
-fn empty_proxy() -> Proxy {
-    yaml_serde::from_str("{}").unwrap()
-}
-
 #[rstest]
 #[case::both_none_allows_supported(None, None, "https://example.com", Ok(()))]
 #[case::unsupported_scheme_rejected_even_when_unconfigured(
@@ -53,7 +49,7 @@ fn test_check_is_allowed_protocol_before_request(
     #[case] raw_url: &str,
     #[case] expected: Result<(), BeforeRequestInspectionErrors>,
 ) {
-    let mut proxy = empty_proxy();
+    let mut proxy = Proxy::new();
     proxy.allow_protocols = allow_protocols;
     proxy.deny_protocols = deny_protocols;
     let url = Url::parse(raw_url).unwrap();
@@ -107,7 +103,7 @@ fn test_check_is_allowed_port_before_request(
     #[case] raw_url: &str,
     #[case] expected: Result<(), BeforeRequestInspectionErrors>,
 ) {
-    let mut proxy = empty_proxy();
+    let mut proxy = Proxy::new();
     proxy.allow_ports = allow_ports;
     proxy.deny_ports = deny_ports;
     let url = Url::parse(raw_url).unwrap();
@@ -154,7 +150,7 @@ fn test_check_is_allowed_host_pattern(
     #[case] raw_url: &str,
     #[case] expected: Result<(), BeforeRequestInspectionErrors>,
 ) {
-    let mut proxy = empty_proxy();
+    let mut proxy = Proxy::new();
     proxy.allow_hosts = allow_hosts.map(|hosts| {
         hosts
             .into_iter()
@@ -174,7 +170,7 @@ fn test_check_is_allowed_host_pattern(
 
 #[test]
 fn test_check_is_allowed_host_pattern_unknown_host() {
-    let proxy = empty_proxy();
+    let proxy = Proxy::new();
     let url = Url::parse("data:text/plain,hello").unwrap();
 
     assert_eq!(
@@ -222,7 +218,7 @@ fn test_check_is_allowed_http_methods(
     #[case] method: HttpMethods,
     #[case] expected: Result<(), BeforeRequestInspectionErrors>,
 ) {
-    let mut proxy = empty_proxy();
+    let mut proxy = Proxy::new();
     proxy.http_allow_methods = allow_methods;
     proxy.http_deny_methods = deny_methods;
 

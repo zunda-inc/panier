@@ -3,10 +3,6 @@ use panier::config_file::Proxy;
 use panier::during_request_filter::{filter_request_headers, filter_response_headers};
 use rstest::rstest;
 
-fn empty_proxy() -> Proxy {
-    yaml_serde::from_str("{}").unwrap()
-}
-
 fn build_headers(entries: &[(&str, &str)]) -> HeaderMap {
     let mut map = HeaderMap::new();
     for (name, value) in entries {
@@ -44,7 +40,7 @@ fn test_filter_request_headers(
     #[case] drop_headers: Option<Vec<&str>>,
     #[case] expected_entries: Vec<(&str, &str)>,
 ) {
-    let mut proxy = empty_proxy();
+    let mut proxy = Proxy::new();
     proxy.http_request_pass_headers =
         pass_headers.map(|list| list.into_iter().map(String::from).collect());
     proxy.http_request_drop_headers =
@@ -61,7 +57,7 @@ fn test_filter_request_headers(
 
 #[test]
 fn test_filter_response_headers_uses_response_config_and_preserves_multi_value_headers() {
-    let mut proxy = empty_proxy();
+    let mut proxy = Proxy::new();
     proxy.http_request_drop_headers = Some(vec!["Set-Cookie".to_string()]);
     proxy.http_response_pass_headers = Some(vec!["Set-Cookie".to_string(), "Server".to_string()]);
     proxy.http_response_drop_headers = Some(vec!["Server".to_string()]);
