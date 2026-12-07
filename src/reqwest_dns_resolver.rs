@@ -3,35 +3,63 @@ use crate::during_request_inspection::check_is_allowed_ip_address;
 use hickory_resolver::Resolver;
 use hickory_resolver::lookup_ip::LookupIp;
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
-use reqwest::dns::{Name, Resolve, Resolving};
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use std::collections::HashMap;
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
+use std::sync::Arc;
+use tokio::sync::Mutex;
 
-pub struct PanierReqwestDnsResolver<'a> {
+struct PanierReqwestDnsResolverInner {
     proxy: Proxy,
     // To avoid causing TOCTOU vulnerabilities, we use a shared HashMap to cache resolved hosts.
-    resolved_hosts: HashMap<String, LookupIp>,
-    resolver: &'a Resolver<TokioRuntimeProvider>,
+    resolved_hosts: Mutex<HashMap<String, LookupIp>>,
+    // Shared resolver
+    resolver: Arc<Resolver<TokioRuntimeProvider>>,
 }
 
-impl Resolve for PanierReqwestDnsResolver<'_> {
+pub struct PanierReqwestDnsResolver {
+    inner: Arc<PanierReqwestDnsResolverInner>,
+}
+
+impl PanierReqwestDnsResolver {
+    pub fn new(proxy: Proxy, resolver: Arc<Resolver<TokioRuntimeProvider>>) -> Self {
+        Self {
+            inner: Arc::new(PanierReqwestDnsResolverInner {
+                proxy,
+                resolved_hosts: Mutex::new(HashMap::new()),
+                resolver,
+            }),
+        }
+    }
+}
+
+impl Resolve for PanierReqwestDnsResolver {
     fn resolve(&self, name: Name) -> Resolving {
-        Box::pin(async {
-            let resolved_results = self.resolver.lookup_ip(name.as_str()).await?;
+        let inner = self.inner.clone();
 
-            check_is_allowed_ip_address(
-                &self.proxy,
-                &resolved_results,
-                self.resolver,
-                &mut self.resolved_hosts,
-            )?;
+        Box::pin(async move {
+            let resolved_results = inner.resolver.lookup_ip(name.as_str()).await?;
 
-            Ok(Box::new(
+            {
+                let mut resolved_hosts = inner.resolved_hosts.lock().await;
+                check_is_allowed_ip_address(
+                    &inner.proxy,
+                    &resolved_results,
+                    &inner.resolver,
+                    &mut resolved_hosts,
+                )
+                .await?;
+            }
+
+            let addrs: Addrs = Box::new(
                 resolved_results
                     .iter()
                     .map(|ip| SocketAddr::new(ip, 0))
-                    .collect::<Vec<_>>(),
-            ))
+                    .collect::<Vec<_>>()
+                    .into_iter(),
+            );
+
+            Ok(addrs)
         })
     }
 }
