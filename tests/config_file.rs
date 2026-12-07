@@ -4,7 +4,7 @@ use panier::config_file::{
     HttpMethods, HttpResponseValidateContent, HttpResponseValidateContentType, PanierConfig,
     Protocol,
 };
-use panier::config_host::ConfigHostType;
+use panier::config_host::{ConfigHost, ConfigHostName, ConfigHostNamePattern, ConfigIpAddress};
 use panier::listen_address::ListenAddress;
 use rstest::rstest;
 
@@ -158,19 +158,24 @@ proxies:
 
     let deny_hosts = api.deny_hosts.as_ref().unwrap();
     assert_eq!(deny_hosts.len(), 2);
-    assert_eq!(deny_hosts[0].host, "10.0.0.0/8");
-    assert_eq!(deny_hosts[0].config_host_type, ConfigHostType::IpAddress);
-    assert_eq!(deny_hosts[1].host, "127.0.0.1");
-    assert_eq!(deny_hosts[1].config_host_type, ConfigHostType::IpAddress);
+    assert_eq!(
+        deny_hosts[0],
+        ConfigHost::IpAddress(ConfigIpAddress::new("10.0.0.0/8").unwrap())
+    );
+    assert_eq!(
+        deny_hosts[1],
+        ConfigHost::IpAddress(ConfigIpAddress::new("127.0.0.1").unwrap())
+    );
 
     let allow_hosts = api.allow_hosts.as_ref().unwrap();
     assert_eq!(allow_hosts.len(), 2);
-    assert_eq!(allow_hosts[0].host, "api.example.com");
-    assert_eq!(allow_hosts[0].config_host_type, ConfigHostType::HostName);
-    assert_eq!(allow_hosts[1].host, "*.trusted.example.org");
     assert_eq!(
-        allow_hosts[1].config_host_type,
-        ConfigHostType::HostNamePattern
+        allow_hosts[0],
+        ConfigHost::HostName(ConfigHostName::new("api.example.com").unwrap())
+    );
+    assert_eq!(
+        allow_hosts[1],
+        ConfigHost::HostNamePattern(ConfigHostNamePattern::new("*.trusted.example.org").unwrap())
     );
 
     let allow_methods = api.http_allow_methods.as_ref().unwrap();

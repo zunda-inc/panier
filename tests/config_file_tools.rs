@@ -3,6 +3,7 @@ use log::LevelFilter;
 use panier::commands::PanierCommands;
 use panier::config_file::{HttpMethods, PanierConfig, Protocol};
 use panier::config_file_tools::{merge_config, parse_config_file};
+use panier::config_host::{ConfigHost, ConfigHostName};
 use panier::listen_address::{ListenAddress, ListenAddressError};
 use rstest::rstest;
 use std::fs;
@@ -79,7 +80,10 @@ proxies:
     assert_eq!(protocols.len(), 1);
     assert!(matches!(protocols[0], Protocol::Https));
     assert_eq!(proxy.allow_ports.as_deref(), Some(&[443][..]));
-    assert_eq!(proxy.allow_hosts.as_ref().unwrap()[0].host, "example.com");
+    assert_eq!(
+        proxy.allow_hosts.as_ref().unwrap()[0],
+        ConfigHost::HostName(ConfigHostName::new("example.com").unwrap())
+    );
     assert!(matches!(
         proxy.http_allow_methods.as_ref().unwrap()[0],
         HttpMethods::GET

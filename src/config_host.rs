@@ -1,7 +1,7 @@
-use ipnet::{Ipv4Net, Ipv6Net};
+use ipnet::IpNet;
 use regex::Regex;
 use serde::Deserialize;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::IpAddr;
 use std::str::FromStr;
 use std::sync::LazyLock;
 use thiserror::Error;
@@ -9,18 +9,25 @@ use wildmatch::WildMatch;
 
 #[derive(Debug, PartialEq, Clone, Deserialize)]
 #[serde(try_from = "String")]
-pub struct ConfigHost {
-    pub host: String,
-    ip4net: Option<Ipv4Net>,
-    ip6net: Option<Ipv6Net>,
-    pub config_host_type: ConfigHostType,
+pub enum ConfigHost {
+    IpAddress(ConfigIpAddress),
+    HostName(ConfigHostName),
+    HostNamePattern(ConfigHostNamePattern),
 }
 
-#[derive(Debug, PartialEq, Clone, Copy)]
-pub enum ConfigHostType {
-    IpAddress,
-    HostName,
-    HostNamePattern,
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub struct ConfigIpAddress {
+    ip_net: IpNet,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct ConfigHostName {
+    host: String,
+}
+
+#[derive(Debug, PartialEq, Clone)]
+pub struct ConfigHostNamePattern {
+    pattern: WildMatch,
 }
 
 static HOST_NAME_PATTERN: &str = r"^(([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9\-\_]*[a-zA-Z0-9])\.)*([A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9\-]*[A-Za-z0-9])$";
@@ -30,106 +37,111 @@ static HOST_NAME_WILD_PATTERN: &str = r"^(([a-zA-Z0-9*?]|[a-zA-Z0-9*?][a-zA-Z0-9
 static HOST_NAME_WILD_PATTERN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(HOST_NAME_WILD_PATTERN).unwrap());
 
+fn parse_ip_net(host: &str) -> Option<IpNet> {
+    IpNet::from_str(host)
+        .ok()
+        // Convert single IP address to /32 (IPv4) or /128 (IPv6) if it does not have a CIDR range.
+        .or_else(|| IpAddr::from_str(host).ok().map(IpNet::from))
+}
+
+impl ConfigIpAddress {
+    pub fn new(host: impl AsRef<str>) -> Result<Self, ConfigHostError> {
+        let host = host.as_ref().trim();
+        parse_ip_net(host)
+            .map(|ip_net| Self { ip_net })
+            .ok_or_else(|| ConfigHostError::InvalidHost {
+                host_name: host.to_string(),
+            })
+    }
+
+    pub fn ip_net(&self) -> IpNet {
+        self.ip_net
+    }
+
+    pub fn is_ip_address_in_range(&self, ip_address: IpAddr) -> bool {
+        self.ip_net.contains(&ip_address)
+    }
+}
+
+impl ConfigHostName {
+    pub fn new(host: impl AsRef<str>) -> Result<Self, ConfigHostError> {
+        let host = host.as_ref().trim();
+        if parse_ip_net(host).is_none() && HOST_NAME_PATTERN_RE.is_match(host) {
+            Ok(Self {
+                host: host.to_string(),
+            })
+        } else {
+            Err(ConfigHostError::InvalidHost {
+                host_name: host.to_string(),
+            })
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.host
+    }
+
+    pub fn is_host_matches(&self, host: impl AsRef<str>) -> bool {
+        self.host == host.as_ref()
+    }
+}
+
+impl ConfigHostNamePattern {
+    pub fn new(pattern: impl AsRef<str>) -> Result<Self, ConfigHostError> {
+        let pattern = pattern.as_ref().trim();
+        if parse_ip_net(pattern).is_none()
+            && !HOST_NAME_PATTERN_RE.is_match(pattern)
+            && HOST_NAME_WILD_PATTERN_RE.is_match(pattern)
+        {
+            Ok(Self {
+                pattern: WildMatch::new(pattern),
+            })
+        } else {
+            Err(ConfigHostError::InvalidHost {
+                host_name: pattern.to_string(),
+            })
+        }
+    }
+
+    pub fn is_host_name_pattern_matches(&self, hostname: impl AsRef<str>) -> bool {
+        self.pattern.matches(hostname.as_ref())
+    }
+}
+
 impl ConfigHost {
-    pub fn new(host: impl Into<String>) -> Result<ConfigHost, ConfigHostError> {
-        let host: String = host.into().trim().to_string();
-        // first, check if it can be parsed as IP address(or it's CIDR range)
-        let ip4net = Ipv4Net::from_str(&host)
-            .ok()
-            // Convert to /32 if it does not have range
-            .or_else(|| Ipv4Addr::from_str(&host).ok().map(Ipv4Net::from));
-        let ip6net = Ipv6Net::from_str(&host)
-            .ok()
-            // Convert to /128 if it does not have range
-            .or_else(|| Ipv6Addr::from_str(&host).ok().map(Ipv6Net::from));
-        let is_ip_address_range = ip4net.is_some() || ip6net.is_some();
-        let is_host_name_pattern = HOST_NAME_WILD_PATTERN_RE.is_match(&host);
-        let is_host = HOST_NAME_PATTERN_RE.is_match(&host);
+    pub fn new(host: impl AsRef<str>) -> Result<ConfigHost, ConfigHostError> {
+        let host = host.as_ref().trim();
 
-        if !is_ip_address_range && !is_host_name_pattern && !is_host {
-            return Err(ConfigHostError::InvalidHost {
-                host_name: host.clone(),
-            });
+        if let Some(ip_net) = parse_ip_net(host) {
+            Ok(ConfigHost::IpAddress(ConfigIpAddress { ip_net }))
+        } else if HOST_NAME_PATTERN_RE.is_match(host) {
+            Ok(ConfigHost::HostName(ConfigHostName {
+                host: host.to_string(),
+            }))
+        } else if HOST_NAME_WILD_PATTERN_RE.is_match(host) {
+            Ok(ConfigHost::HostNamePattern(ConfigHostNamePattern {
+                pattern: WildMatch::new(host),
+            }))
+        } else {
+            Err(ConfigHostError::InvalidHost {
+                host_name: host.to_string(),
+            })
         }
-
-        Ok(ConfigHost {
-            host,
-            ip4net,
-            ip6net,
-            config_host_type: if is_ip_address_range {
-                ConfigHostType::IpAddress
-            } else if is_host {
-                ConfigHostType::HostName
-            } else {
-                ConfigHostType::HostNamePattern
-            },
-        })
     }
 
-    pub fn is_host_matches(&self, host: impl Into<String>) -> Result<bool, ConfigHostError> {
-        if self.config_host_type != ConfigHostType::HostName {
-            return Err(ConfigHostError::WrongMatchUsagePattern {
-                host_name: host.into(),
-                config_host_type: self.config_host_type,
-                expected_config_host_type: ConfigHostType::HostName,
-            });
-        }
+    pub fn is_match_from_url_host_str(&self, url_host: impl AsRef<str>) -> bool {
+        let url_host = url_host.as_ref();
 
-        Ok(self.host == host.into())
-    }
-
-    pub fn is_ip_address_in_range(&self, ip_address: IpAddr) -> Result<bool, ConfigHostError> {
-        if self.config_host_type != ConfigHostType::IpAddress {
-            return Err(ConfigHostError::WrongMatchUsagePattern {
-                host_name: ip_address.to_string(),
-                config_host_type: self.config_host_type,
-                expected_config_host_type: ConfigHostType::IpAddress,
-            });
-        }
-
-        let in_range = match ip_address {
-            IpAddr::V4(v4) => self.ip4net.is_some_and(|net| net.contains(&v4)),
-            IpAddr::V6(v6) => self.ip6net.is_some_and(|net| net.contains(&v6)),
-        };
-
-        Ok(in_range)
-    }
-
-    pub fn is_host_name_pattern_matches(
-        &self,
-        hostname: impl Into<String>,
-    ) -> Result<bool, ConfigHostError> {
-        let hostname = hostname.into();
-        if self.config_host_type != ConfigHostType::HostNamePattern {
-            return Err(ConfigHostError::WrongMatchUsagePattern {
-                host_name: hostname,
-                config_host_type: self.config_host_type,
-                expected_config_host_type: ConfigHostType::HostNamePattern,
-            });
-        }
-
-        Ok(WildMatch::new(&self.host).matches(&hostname))
-    }
-
-    pub fn is_match_from_url_host_str(
-        &self,
-        url_host: impl Into<String>,
-    ) -> Result<bool, ConfigHostError> {
-        let url_host = url_host.into();
-
-        match self.config_host_type {
-            ConfigHostType::IpAddress => {
+        match self {
+            ConfigHost::IpAddress(ip) => {
                 let host = url_host
                     .strip_prefix('[')
                     .and_then(|s| s.strip_suffix(']'))
-                    .unwrap_or(&url_host);
-                match IpAddr::from_str(host) {
-                    Ok(ip_address) => self.is_ip_address_in_range(ip_address),
-                    Err(_) => Ok(false),
-                }
+                    .unwrap_or(url_host);
+                IpAddr::from_str(host).is_ok_and(|ip_address| ip.is_ip_address_in_range(ip_address))
             }
-            ConfigHostType::HostName => self.is_host_matches(url_host),
-            ConfigHostType::HostNamePattern => self.is_host_name_pattern_matches(url_host),
+            ConfigHost::HostName(host) => host.is_host_matches(url_host),
+            ConfigHost::HostNamePattern(pattern) => pattern.is_host_name_pattern_matches(url_host),
         }
     }
 }
@@ -146,12 +158,4 @@ impl TryFrom<String> for ConfigHost {
 pub enum ConfigHostError {
     #[error("Invalid host name: {host_name}")]
     InvalidHost { host_name: String },
-    #[error(
-        "Wrong match usage pattern: {host_name}, expected {expected_config_host_type:?}, got {config_host_type:?}"
-    )]
-    WrongMatchUsagePattern {
-        host_name: String,
-        config_host_type: ConfigHostType,
-        expected_config_host_type: ConfigHostType,
-    },
 }
