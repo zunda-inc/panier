@@ -105,6 +105,24 @@ fn test_validate_response_content_json(
     assert_eq!(validate_response_content(&proxy, body), expected);
 }
 
+#[test]
+fn test_validate_response_content_json_default_depth_limit() {
+    let mut proxy = Proxy::new();
+    proxy.http_response_validate_content = Some(HttpResponseValidateContent {
+        content_type: HttpResponseValidateContentType::Json,
+        max_nest_depth: None,
+        max_nodes: None,
+    });
+
+    let deeply_nested = format!("{}0{}", "[".repeat(201), "]".repeat(201));
+    assert_eq!(
+        validate_response_content(&proxy, deeply_nested),
+        Err(AfterRequestInspectionErrors::MaxNestDepthExceeded {
+            max_nest_depth: 200,
+        })
+    );
+}
+
 #[rstest]
 #[case::valid_without_nodes_limit(
     None,

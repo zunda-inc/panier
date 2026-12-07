@@ -99,24 +99,25 @@ fn validate_json(
     Ok(())
 }
 
+const DEFAULT_MAX_NODES: u32 = u32::MAX;
+
 fn validate_xml(body: &[u8], max_nodes: Option<u32>) -> Result<(), AfterRequestInspectionErrors> {
     let invalid_xml = || AfterRequestInspectionErrors::InvalidResponseContent {
         expected_content_type: HttpResponseValidateContentType::Xml,
     };
 
     let xml_str = std::str::from_utf8(body).map_err(|_| invalid_xml())?;
-    let mut options = ParsingOptions::default();
-    if let Some(limit) = max_nodes {
-        options.nodes_limit = limit;
-    }
+    let max_nodes = max_nodes.unwrap_or(DEFAULT_MAX_NODES);
+    let options = ParsingOptions {
+        nodes_limit: max_nodes,
+        ..ParsingOptions::default()
+    };
 
-    roxmltree::Document::parse_with_options(xml_str, options).map_err(|err| {
-        match (err, max_nodes) {
-            (roxmltree::Error::NodesLimitReached, Some(max_nodes)) => {
-                AfterRequestInspectionErrors::MaxNodesExceeded { max_nodes }
-            }
-            _ => invalid_xml(),
+    roxmltree::Document::parse_with_options(xml_str, options).map_err(|err| match err {
+        roxmltree::Error::NodesLimitReached => {
+            AfterRequestInspectionErrors::MaxNodesExceeded { max_nodes }
         }
+        _ => invalid_xml(),
     })?;
 
     Ok(())
