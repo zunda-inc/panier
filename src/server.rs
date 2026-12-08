@@ -2,7 +2,7 @@ use crate::config_file::PanierConfig;
 use crate::dns::build_hickory_resolver;
 use crate::http_errors::PanierHttpJsonError;
 use crate::request_handler::on_proxy_request;
-use axum::http::{Response, StatusCode};
+use axum::http::StatusCode;
 use axum::routing::{any, get};
 use axum::{Json, Router};
 use hickory_resolver::Resolver;
@@ -15,19 +15,23 @@ pub struct AppState {
     pub resolver: Arc<Resolver<TokioRuntimeProvider>>,
 }
 
+pub fn build_router(state: AppState) -> Router {
+    Router::new()
+        .route("/proxy/{proxy_name}", any(on_proxy_request))
+        .route("/health", get(health))
+        .fallback(any(any_not_found))
+        .with_state(state)
+}
+
 pub async fn start_server(config: &PanierConfig) -> Result<(), Box<dyn std::error::Error>> {
     // initialize tracing
     tracing_subscriber::fmt::init();
 
     // build our application with a route
-    let app = Router::new()
-        .route("/proxy/{proxy_name}", any(on_proxy_request))
-        .route("/health", get(health))
-        .fallback(any(any_not_found))
-        .with_state(AppState {
-            config: Arc::new(config.clone()),
-            resolver: Arc::new(build_hickory_resolver()?),
-        });
+    let app = build_router(AppState {
+        config: Arc::new(config.clone()),
+        resolver: Arc::new(build_hickory_resolver()?),
+    });
 
     let listener = tokio::net::TcpListener::bind(config.listen.to_str()).await?;
 

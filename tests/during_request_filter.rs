@@ -1,6 +1,9 @@
 use axum::http::{HeaderMap, HeaderName, HeaderValue, header};
 use panier::config_file::Proxy;
-use panier::during_request_filter::{filter_request_headers, filter_response_headers};
+use panier::during_request_filter::{
+    filter_request_headers, filter_response_headers, prepare_client_response_headers,
+    prepare_upstream_request_headers,
+};
 use rstest::rstest;
 
 fn build_headers(entries: &[(&str, &str)]) -> HeaderMap {
@@ -79,4 +82,39 @@ fn test_filter_response_headers_uses_response_config_and_preserves_multi_value_h
     assert_eq!(cookies, vec!["a=1", "b=2"]);
     assert!(!filtered.contains_key(header::SERVER));
     assert!(!filtered.contains_key("x-powered-by"));
+}
+
+#[test]
+fn test_prepare_upstream_request_headers_strips_hop_by_hop_host_and_content_length() {
+    let proxy = Proxy::new();
+    let input = build_headers(&[
+        ("host", "localhost:8080"),
+        ("content-length", "42"),
+        ("transfer-encoding", "chunked"),
+        ("connection", "keep-alive, x-custom-hop"),
+        ("keep-alive", "timeout=5"),
+        ("x-custom-hop", "secret"),
+        ("x-forwarded-custom", "allowed"),
+    ]);
+
+    let prepared = prepare_upstream_request_headers(&proxy, &input);
+    assert_eq!(prepared, build_headers(&[("x-forwarded-custom", "allowed")]));
+}
+
+#[test]
+fn test_prepare_client_response_headers_strips_hop_by_hop_but_keeps_content_length() {
+    let proxy = Proxy::new();
+    let input = build_headers(&[
+        ("content-length", "12"),
+        ("content-type", "text/plain"),
+        ("transfer-encoding", "chunked"),
+        ("connection", "x-internal-hop"),
+        ("x-internal-hop", "drop-me"),
+    ]);
+
+    let prepared = prepare_client_response_headers(&proxy, &input);
+    assert_eq!(
+        prepared,
+        build_headers(&[("content-length", "12"), ("content-type", "text/plain")])
+    );
 }

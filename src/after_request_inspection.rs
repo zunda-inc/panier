@@ -10,6 +10,13 @@ use thiserror::Error;
 pub enum AfterRequestInspectionErrors {
     #[error("Response code {code} is not allowed")]
     NotAllowedResponseCode { code: u16 },
+    #[error("Response body size {estimated_size_bytes} exceeds limit {max_size_bytes}")]
+    ResponseBodyTooLarge {
+        max_size_bytes: u64,
+        estimated_size_bytes: u64,
+    },
+    #[error("Response body size exceeds limit {max_size_bytes}")]
+    ResponseBodyLimitExceeded { max_size_bytes: u64 },
     #[error("Response content is not valid {expected_content_type}")]
     InvalidResponseContent {
         expected_content_type: HttpResponseValidateContentType,
@@ -44,6 +51,34 @@ pub fn check_is_allowed_response_code(
     }
 
     Ok(())
+}
+
+pub fn check_is_allowed_estimated_response_body_size(
+    proxy: &Proxy,
+    estimated_body_size_bytes: u64,
+) -> Result<(), AfterRequestInspectionErrors> {
+    if let Some(limit) = proxy.http_response_size_limit {
+        let max_size_bytes = limit.as_u64();
+        if estimated_body_size_bytes > max_size_bytes {
+            return Err(AfterRequestInspectionErrors::ResponseBodyTooLarge {
+                max_size_bytes,
+                estimated_size_bytes: estimated_body_size_bytes,
+            });
+        }
+    }
+
+    Ok(())
+}
+
+pub fn inspect_after_request(
+    proxy: &Proxy,
+    response_code: u16,
+    estimated_body_size_bytes: u64,
+) -> Vec<Result<(), AfterRequestInspectionErrors>> {
+    vec![
+        check_is_allowed_response_code(proxy, response_code),
+        check_is_allowed_estimated_response_body_size(proxy, estimated_body_size_bytes),
+    ]
 }
 
 pub fn validate_response_content(

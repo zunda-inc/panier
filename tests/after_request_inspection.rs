@@ -1,5 +1,7 @@
+use bytesize::ByteSize;
 use panier::after_request_inspection::{
-    AfterRequestInspectionErrors, check_is_allowed_response_code, validate_response_content,
+    AfterRequestInspectionErrors, check_is_allowed_estimated_response_body_size,
+    check_is_allowed_response_code, inspect_after_request, validate_response_content,
 };
 use panier::config_file::{HttpResponseValidateContent, HttpResponseValidateContentType, Proxy};
 use rstest::rstest;
@@ -138,4 +140,52 @@ fn test_validate_response_content_xml(
         ..Proxy::new()
     };
     assert_eq!(validate_response_content(&proxy, body), expected);
+}
+
+#[rstest]
+#[case::unconfigured_allows_any_size(None, 1_000_000, Ok(()))]
+#[case::at_exact_limit_passes(Some(256), 256, Ok(()))]
+#[case::exceeding_limit_rejected(
+    Some(256),
+    257,
+    Err(AfterRequestInspectionErrors::ResponseBodyTooLarge {
+        max_size_bytes: 256,
+        estimated_size_bytes: 257,
+    })
+)]
+fn test_check_is_allowed_estimated_response_body_size(
+    #[case] limit: Option<u64>,
+    #[case] estimated_size: u64,
+    #[case] expected: Result<(), AfterRequestInspectionErrors>,
+) {
+    let proxy = Proxy {
+        http_response_size_limit: limit.map(ByteSize::b),
+        ..Proxy::new()
+    };
+
+    assert_eq!(
+        check_is_allowed_estimated_response_body_size(&proxy, estimated_size),
+        expected
+    );
+}
+
+#[test]
+fn test_inspect_after_request_collects_status_and_size_results() {
+    let proxy = Proxy {
+        http_response_allow_status_codes: Some(vec![200]),
+        http_response_size_limit: Some(ByteSize::b(50)),
+        ..Proxy::new()
+    };
+
+    assert_eq!(inspect_after_request(&proxy, 200, 50), vec![Ok(()), Ok(())]);
+    assert_eq!(
+        inspect_after_request(&proxy, 500, 60),
+        vec![
+            Err(AfterRequestInspectionErrors::NotAllowedResponseCode { code: 500 }),
+            Err(AfterRequestInspectionErrors::ResponseBodyTooLarge {
+                max_size_bytes: 50,
+                estimated_size_bytes: 60,
+            }),
+        ]
+    );
 }

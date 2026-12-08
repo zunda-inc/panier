@@ -1,8 +1,11 @@
 mod common;
 
+use bytesize::ByteSize;
 use panier::before_request_inspection::{
-    BeforeRequestInspectionErrors, check_is_allowed_host_pattern, check_is_allowed_http_methods,
+    BeforeRequestInspectionErrors, check_is_allowed_estimated_request_body_size,
+    check_is_allowed_host_pattern, check_is_allowed_http_methods,
     check_is_allowed_port_before_request, check_is_allowed_protocol_before_request,
+    inspect_url_before_request,
 };
 use panier::config_file::{HttpMethods, Protocol, Proxy};
 use rstest::rstest;
@@ -212,4 +215,60 @@ fn test_check_is_allowed_http_methods(
     proxy.http_deny_methods = deny_methods;
 
     assert_eq!(check_is_allowed_http_methods(&proxy, &method), expected);
+}
+
+#[rstest]
+#[case::unconfigured_allows_any_size(None, 1_000_000, Ok(()))]
+#[case::at_exact_limit_passes(Some(100), 100, Ok(()))]
+#[case::exceeding_limit_rejected(
+    Some(100),
+    101,
+    Err(BeforeRequestInspectionErrors::RequestBodyTooLarge {
+        max_size_bytes: 100,
+        estimated_size_bytes: 101,
+    })
+)]
+fn test_check_is_allowed_estimated_request_body_size(
+    #[case] limit: Option<u64>,
+    #[case] estimated_size: u64,
+    #[case] expected: Result<(), BeforeRequestInspectionErrors>,
+) {
+    let proxy = Proxy {
+        http_request_size_limit: limit.map(ByteSize::b),
+        ..Proxy::new()
+    };
+
+    assert_eq!(
+        check_is_allowed_estimated_request_body_size(&proxy, estimated_size),
+        expected
+    );
+}
+
+#[test]
+fn test_inspect_url_before_request_collects_protocol_port_and_host_results() {
+    let mut proxy = common::build_proxy_with_hosts(Some(vec!["*.example.com"]), None);
+    proxy.allow_protocols = Some(vec![Protocol::Https]);
+    proxy.allow_ports = Some(vec![443]);
+
+    let allowed_url = Url::parse("https://api.example.com/v1").unwrap();
+    assert_eq!(
+        inspect_url_before_request(&proxy, &allowed_url),
+        vec![Ok(()), Ok(()), Ok(())]
+    );
+
+    let rejected_url = Url::parse("http://other.org:8080/v1").unwrap();
+    assert_eq!(
+        inspect_url_before_request(&proxy, &rejected_url),
+        vec![
+            Err(BeforeRequestInspectionErrors::ProtocolNotAllowed {
+                requested_protocol: Protocol::Http,
+            }),
+            Err(BeforeRequestInspectionErrors::PortNotAllowed {
+                requested_port: 8080,
+            }),
+            Err(BeforeRequestInspectionErrors::HostNotAllowed {
+                requested_host: "other.org".to_string(),
+            }),
+        ]
+    );
 }

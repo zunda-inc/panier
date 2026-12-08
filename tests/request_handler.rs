@@ -1,0 +1,412 @@
+mod common;
+
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::routing::{get, post};
+use bytesize::ByteSize;
+use common::{build_offline_resolver, build_proxy_with_hosts};
+use panier::config_file::{
+    HttpMethods, HttpResponseValidateContent, HttpResponseValidateContentType, PanierConfig, Proxy,
+};
+use panier::server::{AppState, build_router};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::net::TcpListener;
+
+const HOSTS_CONF: &str = "\
+127.0.0.1 allowed.example.test
+127.0.0.1 redirect.example.test
+10.0.0.5 denied-dns.example.test
+";
+
+fn chunked_axum_body(data: &'static [u8]) -> Body {
+    Body::from_stream(Body::from(Bytes::from_static(data)).into_data_stream())
+}
+
+fn chunked_reqwest_body(data: &'static [u8]) -> reqwest::Body {
+    reqwest::Body::wrap_stream(Body::from(Bytes::from_static(data)).into_data_stream())
+}
+
+async fn spawn_mock_origin() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+
+    let app = Router::new()
+        .route(
+            "/echo",
+            post(|headers: HeaderMap, body: Bytes| async move {
+                let forwarded = headers
+                    .get("x-pass")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_string();
+                let dropped_present = headers.contains_key("x-drop");
+                (
+                    StatusCode::OK,
+                    [
+                        ("x-upstream-keep", "kept".to_string()),
+                        ("x-upstream-drop", "dropped".to_string()),
+                        ("x-received-pass", forwarded),
+                        (
+                            "x-received-drop",
+                            (if dropped_present { "yes" } else { "no" }).to_string(),
+                        ),
+                    ],
+                    body,
+                )
+            }),
+        )
+        .route(
+            "/forbidden-status",
+            get(|| async { (StatusCode::IM_A_TEAPOT, "nope") }),
+        )
+        .route(
+            "/large-known",
+            get(|| async { (StatusCode::OK, "0123456789ABCDEF") }),
+        )
+        .route(
+            "/large-chunked",
+            get(|| async { chunked_axum_body(b"0123456789ABCDEF") }),
+        )
+        .route("/json-valid", get(|| async { r#"{"ok": [1, 2]}"# }))
+        .route("/json-invalid", get(|| async { r#"{"ok": bad}"# }))
+        .route(
+            "/json-chunked-large",
+            get(|| async { chunked_axum_body(br#"{"payload": "0123456789ABCDEF"}"#) }),
+        )
+        .route(
+            "/redirect-ok",
+            get(move || async move {
+                (
+                    StatusCode::FOUND,
+                    [(
+                        header::LOCATION,
+                        format!("http://allowed.example.test:{port}/json-valid"),
+                    )],
+                )
+            }),
+        )
+        .route(
+            "/redirect-denied-host",
+            get(move || async move {
+                (
+                    StatusCode::FOUND,
+                    [(
+                        header::LOCATION,
+                        format!("http://evil.example.test:{port}/json-valid"),
+                    )],
+                )
+            }),
+        )
+        .route(
+            "/redirect-loop",
+            get(move || async move {
+                (
+                    StatusCode::FOUND,
+                    [(
+                        header::LOCATION,
+                        format!("http://redirect.example.test:{port}/redirect-loop"),
+                    )],
+                )
+            }),
+        );
+
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    port
+}
+
+async fn spawn_panier_server(proxies: HashMap<String, Proxy>) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+
+    let config = PanierConfig {
+        proxies,
+        ..PanierConfig::default()
+    };
+    let app = build_router(AppState {
+        config: Arc::new(config),
+        resolver: build_offline_resolver(HOSTS_CONF),
+    });
+
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    port
+}
+
+fn proxy_url(panier_port: u16, proxy_name: &str, target_url: &str) -> url::Url {
+    let mut url =
+        url::Url::parse(&format!("http://127.0.0.1:{panier_port}/proxy/{proxy_name}")).unwrap();
+    url.query_pairs_mut().append_pair("req", target_url);
+    url
+}
+
+#[tokio::test]
+async fn test_proxy_forwards_streaming_body_and_filters_headers() {
+    let origin_port = spawn_mock_origin().await;
+
+    let mut proxy = build_proxy_with_hosts(
+        Some(vec!["*.example.test", "127.0.0.1"]),
+        Some(vec!["10.0.0.0/8"]),
+    );
+    proxy.http_request_drop_headers = Some(vec!["x-drop".to_string()]);
+    proxy.http_response_drop_headers = Some(vec!["x-upstream-drop".to_string()]);
+    proxy.http_request_size_limit = Some(ByteSize::b(32));
+    proxy.http_response_size_limit = Some(ByteSize::b(32));
+
+    let panier_port = spawn_panier_server(HashMap::from([("default".to_string(), proxy)])).await;
+    let client = reqwest::Client::new();
+
+    let target = format!("http://allowed.example.test:{origin_port}/echo");
+    let resp = client
+        .post(proxy_url(panier_port, "default", &target))
+        .header("x-pass", "hello")
+        .header("x-drop", "secret")
+        .body(chunked_reqwest_body(b"streamed payload"))
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["x-upstream-keep"], "kept");
+    assert!(!resp.headers().contains_key("x-upstream-drop"));
+    assert_eq!(resp.headers()["x-received-pass"], "hello");
+    assert_eq!(resp.headers()["x-received-drop"], "no");
+    assert_eq!(resp.bytes().await.unwrap().as_ref(), b"streamed payload");
+}
+
+#[tokio::test]
+async fn test_proxy_rejects_oversized_declared_and_chunked_request_bodies_with_413() {
+    let origin_port = spawn_mock_origin().await;
+    let proxy = Proxy {
+        http_request_size_limit: Some(ByteSize::b(8)),
+        ..Proxy::new()
+    };
+    let panier_port = spawn_panier_server(HashMap::from([("limited".to_string(), proxy)])).await;
+    let client = reqwest::Client::new();
+    let target = format!("http://allowed.example.test:{origin_port}/echo");
+
+    // 1. Known Content-Length rejected in before_request_inspection
+    let known_resp = client
+        .post(proxy_url(panier_port, "limited", &target))
+        .body("0123456789")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(known_resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let known_json: Value = serde_json::from_slice(&known_resp.bytes().await.unwrap()).unwrap();
+    assert_eq!(known_json["error"], true);
+
+    // 2. Chunked stream (unknown Content-Length) rejected mid-stream via Limited
+    let chunked_resp = client
+        .post(proxy_url(panier_port, "limited", &target))
+        .body(chunked_reqwest_body(b"0123456789ABCDEF"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(chunked_resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let chunked_json: Value = serde_json::from_slice(&chunked_resp.bytes().await.unwrap()).unwrap();
+    assert_eq!(chunked_json["error"], true);
+}
+
+#[tokio::test]
+async fn test_proxy_enforces_dns_ip_redirect_and_method_inspections() {
+    let origin_port = spawn_mock_origin().await;
+
+    let mut proxy = build_proxy_with_hosts(
+        Some(vec![
+            "allowed.example.test",
+            "redirect.example.test",
+            "denied-dns.example.test",
+            "127.0.0.1",
+        ]),
+        Some(vec!["10.0.0.0/8"]),
+    );
+    proxy.http_allow_methods = Some(vec![HttpMethods::GET]);
+    proxy.http_max_redirects = Some(2);
+
+    let panier_port = spawn_panier_server(HashMap::from([("sec".to_string(), proxy)])).await;
+    let client = reqwest::Client::new();
+
+    // Missing proxy -> 404
+    let missing_resp = client
+        .get(proxy_url(
+            panier_port,
+            "unknown",
+            &format!("http://allowed.example.test:{origin_port}/json-valid"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing_resp.status(), StatusCode::NOT_FOUND);
+
+    // Disallowed method -> 403
+    let method_resp = client
+        .post(proxy_url(
+            panier_port,
+            "sec",
+            &format!("http://allowed.example.test:{origin_port}/echo"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(method_resp.status(), StatusCode::FORBIDDEN);
+
+    // DNS resolves to 10.0.0.5 (denied by CIDR) -> 403
+    let dns_resp = client
+        .get(proxy_url(
+            panier_port,
+            "sec",
+            &format!("http://denied-dns.example.test:{origin_port}/json-valid"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(dns_resp.status(), StatusCode::FORBIDDEN);
+
+    // Allowed redirect -> 200
+    let redir_ok = client
+        .get(proxy_url(
+            panier_port,
+            "sec",
+            &format!("http://redirect.example.test:{origin_port}/redirect-ok"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(redir_ok.status(), StatusCode::OK);
+    assert_eq!(redir_ok.text().await.unwrap(), r#"{"ok": [1, 2]}"#);
+
+    // Redirect to disallowed host -> 403
+    let redir_denied = client
+        .get(proxy_url(
+            panier_port,
+            "sec",
+            &format!("http://redirect.example.test:{origin_port}/redirect-denied-host"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(redir_denied.status(), StatusCode::FORBIDDEN);
+
+    // Redirect exceeding http_max_redirects -> 502
+    let redir_loop = client
+        .get(proxy_url(
+            panier_port,
+            "sec",
+            &format!("http://redirect.example.test:{origin_port}/redirect-loop"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(redir_loop.status(), StatusCode::BAD_GATEWAY);
+}
+
+#[tokio::test]
+async fn test_proxy_enforces_after_request_status_size_and_content_validation() {
+    let origin_port = spawn_mock_origin().await;
+
+    let validated_proxy = Proxy {
+        http_response_deny_status_codes: Some(vec![418]),
+        http_response_size_limit: Some(ByteSize::b(20)),
+        http_response_validate_content: Some(HttpResponseValidateContent {
+            content_type: HttpResponseValidateContentType::Json,
+            max_nest_depth: Some(3),
+            max_nodes: None,
+        }),
+        ..Proxy::new()
+    };
+    let streaming_proxy = Proxy {
+        http_response_size_limit: Some(ByteSize::b(8)),
+        ..Proxy::new()
+    };
+
+    let panier_port = spawn_panier_server(HashMap::from([
+        ("validated".to_string(), validated_proxy),
+        ("streaming".to_string(), streaming_proxy),
+    ]))
+    .await;
+    let client = reqwest::Client::new();
+
+    // Denied upstream response code -> 502
+    let status_resp = client
+        .get(proxy_url(
+            panier_port,
+            "validated",
+            &format!("http://allowed.example.test:{origin_port}/forbidden-status"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(status_resp.status(), StatusCode::BAD_GATEWAY);
+
+    // Valid JSON within limit -> 200
+    let valid_json_resp = client
+        .get(proxy_url(
+            panier_port,
+            "validated",
+            &format!("http://allowed.example.test:{origin_port}/json-valid"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(valid_json_resp.status(), StatusCode::OK);
+    assert_eq!(valid_json_resp.text().await.unwrap(), r#"{"ok": [1, 2]}"#);
+
+    // Invalid JSON -> 502
+    let invalid_json_resp = client
+        .get(proxy_url(
+            panier_port,
+            "validated",
+            &format!("http://allowed.example.test:{origin_port}/json-invalid"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(invalid_json_resp.status(), StatusCode::BAD_GATEWAY);
+
+    // Chunked JSON exceeding size limit during bounded collection -> 502
+    let chunked_json_over = client
+        .get(proxy_url(
+            panier_port,
+            "validated",
+            &format!("http://allowed.example.test:{origin_port}/json-chunked-large"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(chunked_json_over.status(), StatusCode::BAD_GATEWAY);
+
+    // Known Content-Length exceeding streaming proxy's response limit -> 502 before streaming
+    let known_large_resp = client
+        .get(proxy_url(
+            panier_port,
+            "streaming",
+            &format!("http://allowed.example.test:{origin_port}/large-known"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(known_large_resp.status(), StatusCode::BAD_GATEWAY);
+
+    // Chunked response exceeding streaming proxy's response limit mid-stream -> stream aborted
+    let chunked_stream_outcome = match client
+        .get(proxy_url(
+            panier_port,
+            "streaming",
+            &format!("http://allowed.example.test:{origin_port}/large-chunked"),
+        ))
+        .send()
+        .await
+    {
+        Ok(resp) => resp.bytes().await,
+        Err(err) => Err(err),
+    };
+    assert!(chunked_stream_outcome.is_err());
+}

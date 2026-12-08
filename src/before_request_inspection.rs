@@ -173,16 +173,11 @@ pub fn check_is_allowed_estimated_request_body_size(
     proxy: &Proxy,
     estimated_body_size_bytes: u64,
 ) -> Result<(), BeforeRequestInspectionErrors> {
-    let max_body_size_bytes = proxy.http_request_size_limit.and_then(|s| Some(s.as_u64()));
-
-    if max_body_size_bytes.is_none() {
-        return Ok(());
-    }
-
-    if let Some(max_body_size_bytes) = max_body_size_bytes {
-        if estimated_body_size_bytes > max_body_size_bytes {
+    if let Some(limit) = proxy.http_request_size_limit {
+        let max_size_bytes = limit.as_u64();
+        if estimated_body_size_bytes > max_size_bytes {
             return Err(BeforeRequestInspectionErrors::RequestBodyTooLarge {
-                max_size_bytes: max_body_size_bytes,
+                max_size_bytes,
                 estimated_size_bytes: estimated_body_size_bytes,
             });
         }
@@ -191,17 +186,28 @@ pub fn check_is_allowed_estimated_request_body_size(
     Ok(())
 }
 
+pub fn inspect_url_before_request(
+    proxy: &Proxy,
+    url: &Url,
+) -> Vec<Result<(), BeforeRequestInspectionErrors>> {
+    vec![
+        check_is_allowed_protocol_before_request(proxy, url),
+        check_is_allowed_port_before_request(proxy, url),
+        check_is_allowed_host_pattern(proxy, url),
+    ]
+}
+
 pub fn inspect_before_request(
     proxy: &Proxy,
     url: &Url,
     http_method: &HttpMethods,
     estimated_body_size_bytes: u64,
 ) -> Vec<Result<(), BeforeRequestInspectionErrors>> {
-    vec![
-        check_is_allowed_protocol_before_request(proxy, url),
-        check_is_allowed_port_before_request(proxy, url),
-        check_is_allowed_host_pattern(proxy, url),
-        check_is_allowed_http_methods(proxy, http_method),
-        check_is_allowed_estimated_request_body_size(proxy, estimated_body_size_bytes),
-    ]
+    let mut results = inspect_url_before_request(proxy, url);
+    results.push(check_is_allowed_http_methods(proxy, http_method));
+    results.push(check_is_allowed_estimated_request_body_size(
+        proxy,
+        estimated_body_size_bytes,
+    ));
+    results
 }

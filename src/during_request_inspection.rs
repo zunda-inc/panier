@@ -14,6 +14,10 @@ pub enum DuringRequestInspectionErrors {
     IPAddressNotAllowed { ip_address: IpAddr },
     #[error("Failed to lookup host {host}. Inner error: {inner_error}")]
     FailedToLookupHost { host: String, inner_error: NetError },
+    #[error("Redirect count exceeds maximum allowed redirects {max_redirects}")]
+    MaxRedirectsExceeded { max_redirects: u32 },
+    #[error("Request body size exceeds limit {max_size_bytes}")]
+    RequestBodyLimitExceeded { max_size_bytes: u64 },
 }
 
 pub async fn check_is_allowed_ip_address(
