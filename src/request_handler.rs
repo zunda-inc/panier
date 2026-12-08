@@ -1,5 +1,6 @@
 use crate::before_request_inspection::inspect_before_request;
 use crate::config_file::HttpMethods;
+use crate::during_request_filter::filter_request_headers;
 use crate::http_errors::{PanierHttpJsonError, extract_validated};
 use crate::inspection_http_errors::map_before_request_inspection_results_when_error;
 use crate::reqwest_dns_resolver::PanierReqwestDnsResolver;
@@ -11,6 +12,8 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, debug_handler};
 use axum_valid::{Validated, ValidifyRejection};
+use http_body_util::{BodyDataStream, Limited};
+use reqwest::redirect::Policy;
 use serde::Deserialize;
 use url::Url;
 use validify::Validate;
@@ -52,7 +55,7 @@ pub async fn on_proxy_request(
     };
 
     // before request inspection
-    let http_method = match HttpMethods::try_from(method) {
+    let http_method = match HttpMethods::try_from(&method) {
         Ok(o) => o,
         Err(e) => {
             return (
@@ -76,18 +79,62 @@ pub async fn on_proxy_request(
         return e;
     }
 
+    // Prepare headers
+    let filtered_headers = filter_request_headers(proxy, &headers);
+
     // start request
     let client = reqwest::Client::builder()
         .dns_resolver(PanierReqwestDnsResolver::new(proxy, state.resolver))
-        .build();
+        .redirect(match proxy.http_max_redirects {
+            Some(max_redirects) => Policy::limited(usize::try_from(max_redirects).unwrap()),
+            None => Policy::none(),
+        })
+        .build()
+        .unwrap();
 
-    let response_status = StatusCode::OK;
-    let mut response_headers = HeaderMap::new();
-    response_headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/plain; charset=utf-8"),
-    );
-    let response_body = Body::from("OK");
+    let upstream_req_body_stream = match proxy.http_request_size_limit {
+        Some(limit) => {
+            let limited = Limited::new(body, usize::try_from(limit.as_u64()).unwrap());
+            reqwest::Body::wrap_stream(BodyDataStream::new(limited))
+        }
+        None => reqwest::Body::wrap_stream(body.into_data_stream()),
+    };
+
+    let upstream_resp = match client
+        .request(method.clone(), &query_params.req.to_string())
+        .headers(filtered_headers)
+        .body(upstream_req_body_stream)
+        .send()
+        .await
+    {
+        Ok(resp) => resp,
+        Err(err) => {
+            if is_length_limit_error(&err) {
+                // ストリーム途中で上限を超えた場合！
+                // まだクライアントにはレスポンスを返していないので綺麗に 413 を返せる
+            }
+            // その他の通信エラー処理（502 Bad Gateway など）
+            todo!()
+        }
+    };
+
+    // 1. オリジンの Content-Length ヘッダー時点で上限超えが分かるなら、
+    //    ボディを1バイトも読まずに upstream_resp を破棄してエラーレスポンスを返せる
+    if let (Some(limit), Some(content_len)) = (max_resp_size, upstream_resp.content_length()) {
+        if content_len > limit as u64 {
+            // ここで 502 Bad Gateway 等を即 return
+        }
+    }
+
+    // 2. reqwest::Response からステータス・ヘッダーとストリームボディを取り出す
+    let http_resp: axum::http::Response<reqwest::Body> = upstream_resp.into();
+    let (parts, upstream_body) = http_resp.into_parts();
+
+    // 3. 容量制限をかけて axum::body::Body にそのまま繋ぐ
+    let client_resp_body = match max_resp_size {
+        Some(limit) => AxumBody::new(Limited::new(upstream_body, limit)),
+        None => AxumBody::new(upstream_body),
+    };
 
     (response_status, response_headers, response_body).into_response()
 }

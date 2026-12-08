@@ -169,7 +169,7 @@ pub fn check_is_allowed_http_methods(
     Ok(())
 }
 
-pub fn check_is_allowed_estimated_body_size(
+pub fn check_is_allowed_estimated_request_body_size(
     proxy: &Proxy,
     estimated_body_size_bytes: u64,
 ) -> Result<(), BeforeRequestInspectionErrors> {
@@ -202,6 +202,6 @@ pub fn inspect_before_request(
         check_is_allowed_port_before_request(proxy, url),
         check_is_allowed_host_pattern(proxy, url),
         check_is_allowed_http_methods(proxy, http_method),
-        check_is_allowed_estimated_body_size(proxy, estimated_body_size_bytes),
+        check_is_allowed_estimated_request_body_size(proxy, estimated_body_size_bytes),
     ]
 }
