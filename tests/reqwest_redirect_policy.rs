@@ -82,9 +82,11 @@ async fn spawn_redirect_test_server() -> u16 {
 }
 
 #[tokio::test]
-async fn test_redirect_policy_none_when_unconfigured_does_not_follow() {
+async fn test_redirect_policy_unconfigured_max_redirects_follows_and_still_inspects_url() {
     let port = spawn_redirect_test_server().await;
-    let proxy = Proxy::new();
+    let proxy = build_proxy_with_hosts(None, Some(vec!["10.0.0.0/8"]));
+    assert_eq!(proxy.http_max_redirects, None);
+
     let client = reqwest::Client::builder()
         .redirect(build_reqwest_redirect_policy(&proxy))
         .build()
@@ -95,7 +97,20 @@ async fn test_redirect_policy_none_when_unconfigured_does_not_follow() {
         .send()
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::FOUND);
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.text().await.unwrap(), "reached final");
+
+    let host_err = client
+        .get(format!("http://127.0.0.1:{port}/to-denied-host"))
+        .send()
+        .await
+        .unwrap_err();
+    assert_eq!(
+        Chain::new(&host_err).find_map(|e| e.downcast_ref::<BeforeRequestInspectionErrors>()),
+        Some(&BeforeRequestInspectionErrors::HostNotAllowed {
+            requested_host: "10.0.0.5".to_string(),
+        })
+    );
 }
 
 #[tokio::test]
@@ -134,6 +149,24 @@ async fn test_redirect_policy_follows_within_max_redirects_and_rejects_excess() 
     assert!(matches!(
         Chain::new(&err).find_map(|e| e.downcast_ref::<DuringRequestInspectionErrors>()),
         Some(DuringRequestInspectionErrors::MaxRedirectsExceeded { max_redirects: 1 })
+    ));
+
+    let allow_zero = Proxy {
+        http_max_redirects: Some(0),
+        ..Proxy::new()
+    };
+    let client_zero = reqwest::Client::builder()
+        .redirect(build_reqwest_redirect_policy(&allow_zero))
+        .build()
+        .unwrap();
+    let zero_err = client_zero
+        .get(format!("http://127.0.0.1:{port}/hop2"))
+        .send()
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        Chain::new(&zero_err).find_map(|e| e.downcast_ref::<DuringRequestInspectionErrors>()),
+        Some(DuringRequestInspectionErrors::MaxRedirectsExceeded { max_redirects: 0 })
     ));
 }
 
