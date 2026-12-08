@@ -20,6 +20,9 @@ pub fn map_before_request_inspection_results_when_error(
             | BeforeRequestInspectionErrors::HttpMethodNotAllowed { .. } => StatusCode::FORBIDDEN,
             BeforeRequestInspectionErrors::ProtocolNotSupported { .. }
             | BeforeRequestInspectionErrors::HostUnknown { .. } => StatusCode::BAD_REQUEST,
+            BeforeRequestInspectionErrors::RequestBodyTooLarge { .. } => {
+                StatusCode::PAYLOAD_TOO_LARGE
+            }
         };
 
         return Err((
