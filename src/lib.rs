@@ -13,3 +13,5 @@ pub mod after_request_inspection;
 pub mod reqwest_dns_resolver;
 pub mod during_request_inspection;
 pub mod dns;
+pub mod http_method_helper;
+pub mod inspection_http_errors;

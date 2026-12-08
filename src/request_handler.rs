@@ -1,4 +1,10 @@
+use crate::before_request_inspection::{
+    check_is_allowed_host_pattern, check_is_allowed_http_methods,
+    check_is_allowed_port_before_request, check_is_allowed_protocol_before_request,
+};
+use crate::config_file::HttpMethods;
 use crate::http_errors::{PanierHttpJsonError, extract_validated};
+use crate::http_method_helper::HttpMethodHelperError;
 use crate::server::AppState;
 use axum::body::Body;
 use axum::extract::rejection::QueryRejection;
@@ -8,13 +14,14 @@ use axum::response::{IntoResponse, Response};
 use axum::{Json, debug_handler};
 use axum_valid::{Validated, ValidifyRejection};
 use serde::Deserialize;
+use url::Url;
 use validify::Validate;
 
 #[derive(Debug, Validate, Deserialize)]
 pub struct ProxyRequestQuery {
     /// Request URL comes here.
-    #[validate(length(min = 1, message = "Request URL must not be empty"))]
-    pub req: String,
+    #[validate(url)]
+    pub req: Url,
 }
 
 #[debug_handler]
@@ -31,6 +38,7 @@ pub async fn on_proxy_request(
         Err(e) => return e,
     };
 
+    // prepare proxy
     let config = state.config;
     let proxy = match config.proxies.get(&proxy_name) {
         Some(s) => s,
@@ -44,6 +52,27 @@ pub async fn on_proxy_request(
                 .into_response();
         }
     };
+
+    // before request inspection
+    let http_method = match HttpMethods::try_from(method) {
+        Ok(o) => o,
+        Err(HttpMethodHelperError::MethodNotSupported { requested_method }) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(PanierHttpJsonError::new(Some(
+                    format!("Invalid HTTP method: {}", requested_method).to_string(),
+                ))),
+            )
+                .into_response();
+        }
+    };
+
+    let before_request_inspection_results = vec![
+        check_is_allowed_protocol_before_request(proxy, &query_params.req),
+        check_is_allowed_port_before_request(proxy, &query_params.req),
+        check_is_allowed_host_pattern(proxy, &query_params.req),
+        check_is_allowed_http_methods(proxy, &http_method),
+    ];
 
     let response_status = StatusCode::OK;
     let mut response_headers = HeaderMap::new();
