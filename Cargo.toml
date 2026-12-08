@@ -34,3 +34,4 @@ hickory-resolver = { version = "0.26.4", features = ["tokio"] }
 
 [dev-dependencies]
 rstest = "0.29.1"
+tempfile = "3.27.0"

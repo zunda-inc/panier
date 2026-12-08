@@ -7,7 +7,7 @@ use serde::Deserialize;
 use std::collections::HashMap;
 
 /// Root configuration for Panier.
-#[derive(Clone, Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug, PartialEq)]
 #[serde(default)]
 pub struct PanierConfig {
     /// Named proxy profiles keyed by proxy name.
@@ -29,7 +29,7 @@ impl Default for PanierConfig {
 }
 
 /// Filtering and validation rules for a single proxy profile.
-#[derive(Clone, Deserialize, Debug, Default)]
+#[derive(Clone, Deserialize, Debug, Default, PartialEq)]
 pub struct Proxy {
     /// Allowed upstream URL schemes.
     pub allow_protocols: Option<Vec<Protocol>>,

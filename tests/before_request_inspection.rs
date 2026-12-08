@@ -1,9 +1,10 @@
+mod common;
+
 use panier::before_request_inspection::{
     BeforeRequestInspectionErrors, check_is_allowed_host_pattern, check_is_allowed_http_methods,
     check_is_allowed_port_before_request, check_is_allowed_protocol_before_request,
 };
 use panier::config_file::{HttpMethods, Protocol, Proxy};
-use panier::config_host::ConfigHost;
 use rstest::rstest;
 use url::Url;
 
@@ -150,19 +151,7 @@ fn test_check_is_allowed_host_pattern(
     #[case] raw_url: &str,
     #[case] expected: Result<(), BeforeRequestInspectionErrors>,
 ) {
-    let mut proxy = Proxy::new();
-    proxy.allow_hosts = allow_hosts.map(|hosts| {
-        hosts
-            .into_iter()
-            .map(|h| ConfigHost::new(h).unwrap())
-            .collect()
-    });
-    proxy.deny_hosts = deny_hosts.map(|hosts| {
-        hosts
-            .into_iter()
-            .map(|h| ConfigHost::new(h).unwrap())
-            .collect()
-    });
+    let proxy = common::build_proxy_with_hosts(allow_hosts, deny_hosts);
     let url = Url::parse(raw_url).unwrap();
 
     assert_eq!(check_is_allowed_host_pattern(&proxy, &url), expected);

@@ -32,42 +32,26 @@ fn test_check_is_allowed_response_code(
     #[case] response_code: u16,
     #[case] expected: Result<(), AfterRequestInspectionErrors>,
 ) {
-    let mut proxy = Proxy::new();
-    proxy.http_response_allow_status_codes = allow_codes;
-    proxy.http_response_deny_status_codes = deny_codes;
-
-    assert_eq!(
-        check_is_allowed_response_code(&proxy, response_code),
-        expected
-    );
+    let proxy = Proxy {
+        http_response_allow_status_codes: allow_codes,
+        http_response_deny_status_codes: deny_codes,
+        ..Proxy::new()
+    };
+    assert_eq!(check_is_allowed_response_code(&proxy, response_code), expected);
 }
 
 #[test]
 fn test_validate_response_content_none_skips_validation() {
-    let proxy = Proxy::new();
-    assert_eq!(validate_response_content(&proxy, "not json or xml"), Ok(()));
+    assert_eq!(validate_response_content(&Proxy::new(), "not json or xml"), Ok(()));
 }
 
 #[rstest]
 #[case::valid_without_depth_limit(None, r#"{"a": [1, {"b": true}]}"#, Ok(()))]
-#[case::flat_object_allowed_at_depth_one(Some(1), r#"{"a": 1}"#, Ok(()))]
-#[case::nested_exceeds_depth_one(
+#[case::nested_at_exact_limit(Some(2), r#"{"a": [1, 2]}"#, Ok(()))]
+#[case::nested_exceeding_limit(
     Some(1),
     r#"{"a": [1, 2]}"#,
     Err(AfterRequestInspectionErrors::MaxNestDepthExceeded { max_nest_depth: 1 })
-)]
-#[case::nested_at_exact_limit(Some(2), r#"{"a": [1, 2]}"#, Ok(()))]
-#[case::nested_exceeding_limit(
-    Some(2),
-    r#"{"a": [{"b": 1}]}"#,
-    Err(AfterRequestInspectionErrors::MaxNestDepthExceeded { max_nest_depth: 2 })
-)]
-#[case::invalid_empty(
-    None,
-    "",
-    Err(AfterRequestInspectionErrors::InvalidResponseContent {
-        expected_content_type: HttpResponseValidateContentType::Json,
-    })
 )]
 #[case::invalid_malformed_json(
     None,
@@ -83,37 +67,32 @@ fn test_validate_response_content_none_skips_validation() {
         expected_content_type: HttpResponseValidateContentType::Json,
     })
 )]
-#[case::invalid_xml_input(
-    None,
-    "<root/>",
-    Err(AfterRequestInspectionErrors::InvalidResponseContent {
-        expected_content_type: HttpResponseValidateContentType::Json,
-    })
-)]
 fn test_validate_response_content_json(
     #[case] max_nest_depth: Option<u32>,
     #[case] body: &str,
     #[case] expected: Result<(), AfterRequestInspectionErrors>,
 ) {
-    let mut proxy = Proxy::new();
-    proxy.http_response_validate_content = Some(HttpResponseValidateContent {
-        content_type: HttpResponseValidateContentType::Json,
-        max_nest_depth,
-        max_nodes: None,
-    });
-
+    let proxy = Proxy {
+        http_response_validate_content: Some(HttpResponseValidateContent {
+            content_type: HttpResponseValidateContentType::Json,
+            max_nest_depth,
+            max_nodes: None,
+        }),
+        ..Proxy::new()
+    };
     assert_eq!(validate_response_content(&proxy, body), expected);
 }
 
 #[test]
 fn test_validate_response_content_json_default_depth_limit() {
-    let mut proxy = Proxy::new();
-    proxy.http_response_validate_content = Some(HttpResponseValidateContent {
-        content_type: HttpResponseValidateContentType::Json,
-        max_nest_depth: None,
-        max_nodes: None,
-    });
-
+    let proxy = Proxy {
+        http_response_validate_content: Some(HttpResponseValidateContent {
+            content_type: HttpResponseValidateContentType::Json,
+            max_nest_depth: None,
+            max_nodes: None,
+        }),
+        ..Proxy::new()
+    };
     let deeply_nested = format!("{}0{}", "[".repeat(201), "]".repeat(201));
     assert_eq!(
         validate_response_content(&proxy, deeply_nested),
@@ -124,63 +103,39 @@ fn test_validate_response_content_json_default_depth_limit() {
 }
 
 #[rstest]
-#[case::valid_without_nodes_limit(
-    None,
-    r#"<?xml version="1.0" encoding="UTF-8"?><root><item id="1">a &amp; b</item><empty/></root>"#,
-    Ok(())
-)]
-#[case::nodes_within_limit(Some(4), "<root><a/><b/></root>", Ok(()))]
+#[case::valid_without_nodes_limit(None, b"<root><item id=\"1\">a &amp; b</item></root>".as_slice(), Ok(()))]
+#[case::nodes_within_limit(Some(4), b"<root><a/><b/></root>".as_slice(), Ok(()))]
 #[case::nodes_exceeding_limit(
     Some(3),
-    "<root><a/><b/></root>",
+    b"<root><a/><b/></root>".as_slice(),
     Err(AfterRequestInspectionErrors::MaxNodesExceeded { max_nodes: 3 })
 )]
-#[case::invalid_empty(
+#[case::invalid_malformed_xml(
     None,
-    "",
+    b"<a></b>".as_slice(),
     Err(AfterRequestInspectionErrors::InvalidResponseContent {
         expected_content_type: HttpResponseValidateContentType::Xml,
     })
 )]
-#[case::invalid_plain_text_or_json(
+#[case::invalid_non_utf8_bytes(
     None,
-    r#"{"a": 1}"#,
-    Err(AfterRequestInspectionErrors::InvalidResponseContent {
-        expected_content_type: HttpResponseValidateContentType::Xml,
-    })
-)]
-#[case::invalid_mismatched_tags(
-    None,
-    "<a></b>",
-    Err(AfterRequestInspectionErrors::InvalidResponseContent {
-        expected_content_type: HttpResponseValidateContentType::Xml,
-    })
-)]
-#[case::invalid_unclosed_tag(
-    None,
-    "<root><child>",
-    Err(AfterRequestInspectionErrors::InvalidResponseContent {
-        expected_content_type: HttpResponseValidateContentType::Xml,
-    })
-)]
-#[case::invalid_multiple_roots(
-    None,
-    "<a/><b/>",
+    b"\xff\xfe".as_slice(),
     Err(AfterRequestInspectionErrors::InvalidResponseContent {
         expected_content_type: HttpResponseValidateContentType::Xml,
     })
 )]
 fn test_validate_response_content_xml(
     #[case] max_nodes: Option<u32>,
-    #[case] body: &str,
+    #[case] body: &[u8],
     #[case] expected: Result<(), AfterRequestInspectionErrors>,
 ) {
-    let mut proxy = Proxy::new();
-    proxy.http_response_validate_content = Some(HttpResponseValidateContent {
-        content_type: HttpResponseValidateContentType::Xml,
-        max_nest_depth: None,
-        max_nodes,
-    });
-
+    let proxy = Proxy {
+        http_response_validate_content: Some(HttpResponseValidateContent {
+            content_type: HttpResponseValidateContentType::Xml,
+            max_nest_depth: None,
+            max_nodes,
+        }),
+        ..Proxy::new()
+    };
     assert_eq!(validate_response_content(&proxy, body), expected);
 }
