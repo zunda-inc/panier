@@ -4,7 +4,7 @@ use crate::before_request_inspection::{
 };
 use crate::config_file::HttpMethods;
 use crate::http_errors::{PanierHttpJsonError, extract_validated};
-use crate::http_method_helper::HttpMethodHelperError;
+use crate::inspection_http_errors::map_before_request_inspection_results_when_error;
 use crate::server::AppState;
 use axum::body::Body;
 use axum::extract::rejection::QueryRejection;
@@ -56,12 +56,10 @@ pub async fn on_proxy_request(
     // before request inspection
     let http_method = match HttpMethods::try_from(method) {
         Ok(o) => o,
-        Err(HttpMethodHelperError::MethodNotSupported { requested_method }) => {
+        Err(e) => {
             return (
                 StatusCode::BAD_REQUEST,
-                Json(PanierHttpJsonError::new(Some(
-                    format!("Invalid HTTP method: {}", requested_method).to_string(),
-                ))),
+                Json(PanierHttpJsonError::new(Some(e.to_string()))),
             )
                 .into_response();
         }
@@ -73,6 +71,12 @@ pub async fn on_proxy_request(
         check_is_allowed_host_pattern(proxy, &query_params.req),
         check_is_allowed_http_methods(proxy, &http_method),
     ];
+
+    if let Err(e) =
+        map_before_request_inspection_results_when_error(&before_request_inspection_results)
+    {
+        return e;
+    }
 
     let response_status = StatusCode::OK;
     let mut response_headers = HeaderMap::new();
