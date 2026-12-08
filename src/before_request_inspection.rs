@@ -175,6 +175,7 @@ pub fn check_is_allowed_estimated_request_body_size(
 ) -> Result<(), BeforeRequestInspectionErrors> {
     if let Some(limit) = proxy.http_request_size_limit {
         let max_size_bytes = limit.as_u64();
+
         if estimated_body_size_bytes > max_size_bytes {
             return Err(BeforeRequestInspectionErrors::RequestBodyTooLarge {
                 max_size_bytes,
@@ -203,11 +204,12 @@ pub fn inspect_before_request(
     http_method: &HttpMethods,
     estimated_body_size_bytes: u64,
 ) -> Vec<Result<(), BeforeRequestInspectionErrors>> {
-    let mut results = inspect_url_before_request(proxy, url);
-    results.push(check_is_allowed_http_methods(proxy, http_method));
-    results.push(check_is_allowed_estimated_request_body_size(
-        proxy,
-        estimated_body_size_bytes,
-    ));
-    results
+    let mut url_inspect = inspect_url_before_request(proxy, url);
+
+    url_inspect.extend(vec![
+        check_is_allowed_http_methods(proxy, http_method),
+        check_is_allowed_estimated_request_body_size(proxy, estimated_body_size_bytes),
+    ]);
+
+    url_inspect
 }
