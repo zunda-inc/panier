@@ -43,26 +43,20 @@ pub async fn check_is_allowed_ip_address(
         }
     }
 
-    match deny_hosts {
-        Some(deny_hosts) => {
-            for ip_address in target_resolved_results.iter() {
-                if is_ip_matched_in_config_hosts(ip_address, deny_hosts, resolved_hosts) {
-                    return Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address });
-                }
+    if let Some(deny_hosts) = deny_hosts {
+        for ip_address in target_resolved_results.iter() {
+            if is_ip_matched_in_config_hosts(ip_address, deny_hosts, resolved_hosts) {
+                return Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address });
             }
         }
-        None => {}
-    };
+    }
 
-    match allow_hosts {
-        Some(allow_hosts) => {
-            for ip_address in target_resolved_results.iter() {
-                if !is_ip_matched_in_config_hosts(ip_address, allow_hosts, resolved_hosts) {
-                    return Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address });
-                }
+    if let Some(allow_hosts) = allow_hosts {
+        for ip_address in target_resolved_results.iter() {
+            if !is_ip_matched_in_config_hosts(ip_address, allow_hosts, resolved_hosts) {
+                return Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address });
             }
         }
-        None => {}
     }
 
     Ok(())

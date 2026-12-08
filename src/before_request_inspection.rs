@@ -47,26 +47,20 @@ pub fn check_is_allowed_protocol_before_request(
         return Ok(());
     }
 
-    match deny_protocols {
-        Some(s) => {
-            if s.contains(&url_protocol) {
-                return Err(BeforeRequestInspectionErrors::ProtocolNotAllowed {
-                    requested_protocol: url_protocol,
-                });
-            }
+    if let Some(s) = deny_protocols {
+        if s.contains(&url_protocol) {
+            return Err(BeforeRequestInspectionErrors::ProtocolNotAllowed {
+                requested_protocol: url_protocol,
+            });
         }
-        None => {}
     }
 
-    match allow_protocols {
-        Some(s) => {
-            if !s.contains(&url_protocol) {
-                return Err(BeforeRequestInspectionErrors::ProtocolNotAllowed {
-                    requested_protocol: url_protocol,
-                });
-            }
+    if let Some(s) = allow_protocols {
+        if !s.contains(&url_protocol) {
+            return Err(BeforeRequestInspectionErrors::ProtocolNotAllowed {
+                requested_protocol: url_protocol,
+            });
         }
-        None => {}
     }
 
     Ok(())
@@ -89,26 +83,20 @@ pub fn check_is_allowed_port_before_request(
         return Ok(());
     }
 
-    match deny_ports {
-        Some(s) => {
-            if s.contains(&url_port) {
-                return Err(BeforeRequestInspectionErrors::PortNotAllowed {
-                    requested_port: url_port,
-                });
-            }
+    if let Some(s) = deny_ports {
+        if s.contains(&url_port) {
+            return Err(BeforeRequestInspectionErrors::PortNotAllowed {
+                requested_port: url_port,
+            });
         }
-        None => {}
     }
 
-    match allow_ports {
-        Some(s) => {
-            if !s.contains(&url_port) {
-                return Err(BeforeRequestInspectionErrors::PortNotAllowed {
-                    requested_port: url_port,
-                });
-            }
+    if let Some(s) = allow_ports {
+        if !s.contains(&url_port) {
+            return Err(BeforeRequestInspectionErrors::PortNotAllowed {
+                requested_port: url_port,
+            });
         }
-        None => {}
     }
 
     Ok(())
@@ -132,26 +120,20 @@ pub fn check_is_allowed_host_pattern(
         return Ok(());
     }
 
-    match deny_hosts {
-        Some(s) => {
-            if s.iter().any(|ch| ch.is_match_from_url_host_str(url_host)) {
-                return Err(BeforeRequestInspectionErrors::HostNotAllowed {
-                    requested_host: url_host.to_string(),
-                });
-            }
+    if let Some(s) = deny_hosts {
+        if s.iter().any(|ch| ch.is_match_from_url_host_str(url_host)) {
+            return Err(BeforeRequestInspectionErrors::HostNotAllowed {
+                requested_host: url_host.to_string(),
+            });
         }
-        None => {}
     }
 
-    match allow_hosts {
-        Some(s) => {
-            if !s.iter().any(|ch| ch.is_match_from_url_host_str(url_host)) {
-                return Err(BeforeRequestInspectionErrors::HostNotAllowed {
-                    requested_host: url_host.to_string(),
-                });
-            }
+    if let Some(s) = allow_hosts {
+        if !s.iter().any(|ch| ch.is_match_from_url_host_str(url_host)) {
+            return Err(BeforeRequestInspectionErrors::HostNotAllowed {
+                requested_host: url_host.to_string(),
+            });
         }
-        None => {}
     }
 
     Ok(())
@@ -168,26 +150,20 @@ pub fn check_is_allowed_http_methods(
         return Ok(());
     }
 
-    match deny_methods {
-        Some(s) => {
-            if s.contains(http_method) {
-                return Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
-                    requested_method: http_method.clone(),
-                });
-            }
+    if let Some(s) = deny_methods {
+        if s.contains(http_method) {
+            return Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
+                requested_method: http_method.clone(),
+            });
         }
-        None => {}
     }
 
-    match allow_methods {
-        Some(s) => {
-            if !s.contains(http_method) {
-                return Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
-                    requested_method: http_method.clone(),
-                });
-            }
+    if let Some(s) = allow_methods {
+        if !s.contains(http_method) {
+            return Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
+                requested_method: http_method.clone(),
+            });
         }
-        None => {}
     }
 
     Ok(())
@@ -203,16 +179,13 @@ pub fn check_is_allowed_estimated_body_size(
         return Ok(());
     }
 
-    match max_body_size_bytes {
-        Some(max_body_size_bytes) => {
-            if estimated_body_size_bytes > max_body_size_bytes {
-                return Err(BeforeRequestInspectionErrors::RequestBodyTooLarge {
-                    max_size_bytes: max_body_size_bytes,
-                    estimated_size_bytes: estimated_body_size_bytes,
-                });
-            }
+    if let Some(max_body_size_bytes) = max_body_size_bytes {
+        if estimated_body_size_bytes > max_body_size_bytes {
+            return Err(BeforeRequestInspectionErrors::RequestBodyTooLarge {
+                max_size_bytes: max_body_size_bytes,
+                estimated_size_bytes: estimated_body_size_bytes,
+            });
         }
-        None => {}
     }
 
     Ok(())
