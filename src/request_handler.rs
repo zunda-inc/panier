@@ -5,7 +5,6 @@ use crate::before_request_inspection::inspect_before_request;
 use crate::config_file::HttpMethods;
 use crate::during_request_filter::{filter_request_headers, filter_response_headers};
 use crate::http_errors::{PanierHttpJsonError, extract_validated};
-use crate::http_header_helper::remove_hop_by_hop_headers;
 use crate::inspection_http_errors::{
     map_after_request_inspection_error, map_after_request_inspection_results_when_error,
     map_before_request_inspection_results_when_error, map_upstream_reqwest_error,
@@ -87,9 +86,8 @@ pub async fn on_proxy_request(
     }
 
     // prepare headers
-    let mut filtered_headers = filter_request_headers(proxy, &remove_hop_by_hop_headers(&headers));
+    let mut filtered_headers = filter_request_headers(proxy, &headers);
     filtered_headers.remove(header::HOST);
-    filtered_headers.remove(header::CONTENT_LENGTH);
 
     // start request
     let client = reqwest::Client::builder()
@@ -138,8 +136,7 @@ pub async fn on_proxy_request(
     // build response
     let http_resp: axum::http::Response<reqwest::Body> = upstream_resp.into();
     let (parts, upstream_body) = http_resp.into_parts();
-    let mut response_headers =
-        filter_response_headers(proxy, &remove_hop_by_hop_headers(&parts.headers));
+    let mut response_headers = filter_response_headers(proxy, &parts.headers);
 
     let response_body = if proxy.http_response_validate_content.is_some() {
         let collected_bytes = match proxy.http_response_size_limit {
@@ -180,7 +177,7 @@ pub async fn on_proxy_request(
             return map_after_request_inspection_error(&err);
         }
 
-        response_headers.remove(header::CONTENT_LENGTH);
+        response_headers.remove(header::TRANSFER_ENCODING);
         Body::from(collected_bytes)
     } else {
         match proxy.http_response_size_limit {

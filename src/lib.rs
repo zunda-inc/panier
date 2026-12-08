@@ -14,6 +14,5 @@ pub mod reqwest_dns_resolver;
 pub mod reqwest_redirect_policy;
 pub mod during_request_inspection;
 pub mod dns;
-pub mod http_header_helper;
 pub mod http_method_helper;
 pub mod inspection_http_errors;

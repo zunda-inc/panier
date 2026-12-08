@@ -42,6 +42,11 @@ async fn spawn_mock_origin() -> u16 {
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("")
                     .to_string();
+                let host = headers
+                    .get(header::HOST)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_string();
                 let dropped_present = headers.contains_key("x-drop");
                 (
                     StatusCode::OK,
@@ -49,6 +54,7 @@ async fn spawn_mock_origin() -> u16 {
                         ("x-upstream-keep", "kept".to_string()),
                         ("x-upstream-drop", "dropped".to_string()),
                         ("x-received-pass", forwarded),
+                        ("x-received-host", host),
                         (
                             "x-received-drop",
                             (if dropped_present { "yes" } else { "no" }).to_string(),
@@ -71,6 +77,10 @@ async fn spawn_mock_origin() -> u16 {
             get(|| async { chunked_axum_body(b"0123456789ABCDEF") }),
         )
         .route("/json-valid", get(|| async { r#"{"ok": [1, 2]}"# }))
+        .route(
+            "/json-chunked-valid",
+            get(|| async { chunked_axum_body(br#"{"ok": [1, 2]}"#) }),
+        )
         .route("/json-invalid", get(|| async { r#"{"ok": bad}"# }))
         .route(
             "/json-chunked-large",
@@ -177,8 +187,21 @@ async fn test_proxy_forwards_streaming_body_and_filters_headers() {
     assert_eq!(resp.headers()["x-upstream-keep"], "kept");
     assert!(!resp.headers().contains_key("x-upstream-drop"));
     assert_eq!(resp.headers()["x-received-pass"], "hello");
+    assert_eq!(
+        resp.headers()["x-received-host"],
+        format!("allowed.example.test:{origin_port}")
+    );
     assert_eq!(resp.headers()["x-received-drop"], "no");
     assert_eq!(resp.bytes().await.unwrap().as_ref(), b"streamed payload");
+
+    let fixed_resp = client
+        .post(proxy_url(panier_port, "default", &target))
+        .body("fixed payload")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(fixed_resp.status(), StatusCode::OK);
+    assert_eq!(fixed_resp.bytes().await.unwrap().as_ref(), b"fixed payload");
 }
 
 #[tokio::test]
@@ -346,7 +369,7 @@ async fn test_proxy_enforces_after_request_status_size_and_content_validation() 
         .unwrap();
     assert_eq!(status_resp.status(), StatusCode::BAD_GATEWAY);
 
-    // Valid JSON within limit -> 200
+    // Valid JSON within limit (both fixed-length and chunked) -> 200
     let valid_json_resp = client
         .get(proxy_url(
             panier_port,
@@ -358,6 +381,21 @@ async fn test_proxy_enforces_after_request_status_size_and_content_validation() 
         .unwrap();
     assert_eq!(valid_json_resp.status(), StatusCode::OK);
     assert_eq!(valid_json_resp.text().await.unwrap(), r#"{"ok": [1, 2]}"#);
+
+    let valid_chunked_json_resp = client
+        .get(proxy_url(
+            panier_port,
+            "validated",
+            &format!("http://allowed.example.test:{origin_port}/json-chunked-valid"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(valid_chunked_json_resp.status(), StatusCode::OK);
+    assert_eq!(
+        valid_chunked_json_resp.text().await.unwrap(),
+        r#"{"ok": [1, 2]}"#
+    );
 
     // Invalid JSON -> 502
     let invalid_json_resp = client
