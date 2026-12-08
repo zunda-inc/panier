@@ -32,6 +32,7 @@ jiter = { version = "0.19.0", default-features = false, features = ["serde"] }
 roxmltree = "0.21.2"
 hickory-resolver = { version = "0.26.4", features = ["tokio"] }
 http-body-util = "0.1.5"
+anyhow = "1.0.105"
 
 [dev-dependencies]
 rstest = "0.29.1"

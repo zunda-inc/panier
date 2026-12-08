@@ -1,5 +1,6 @@
 mod common;
 
+use anyhow::Chain;
 use axum::Router;
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
@@ -8,7 +9,6 @@ use common::build_proxy_with_hosts;
 use panier::before_request_inspection::BeforeRequestInspectionErrors;
 use panier::config_file::{Protocol, Proxy};
 use panier::during_request_inspection::DuringRequestInspectionErrors;
-use panier::inspection_http_errors::find_error_in_chain;
 use panier::reqwest_redirect_policy::build_reqwest_redirect_policy;
 use tokio::net::TcpListener;
 
@@ -132,7 +132,7 @@ async fn test_redirect_policy_follows_within_max_redirects_and_rejects_excess() 
         .await
         .unwrap_err();
     assert!(matches!(
-        find_error_in_chain::<DuringRequestInspectionErrors>(&err),
+        Chain::new(&err).find_map(|e| e.downcast_ref::<DuringRequestInspectionErrors>()),
         Some(DuringRequestInspectionErrors::MaxRedirectsExceeded { max_redirects: 1 })
     ));
 }
@@ -154,7 +154,7 @@ async fn test_redirect_policy_runs_url_before_request_inspections_on_each_hop() 
         .await
         .unwrap_err();
     assert_eq!(
-        find_error_in_chain::<BeforeRequestInspectionErrors>(&host_err),
+        Chain::new(&host_err).find_map(|e| e.downcast_ref::<BeforeRequestInspectionErrors>()),
         Some(&BeforeRequestInspectionErrors::HostNotAllowed {
             requested_host: "10.0.0.5".to_string(),
         })
@@ -176,7 +176,7 @@ async fn test_redirect_policy_runs_url_before_request_inspections_on_each_hop() 
         .await
         .unwrap_err();
     assert_eq!(
-        find_error_in_chain::<BeforeRequestInspectionErrors>(&port_err),
+        Chain::new(&port_err).find_map(|e| e.downcast_ref::<BeforeRequestInspectionErrors>()),
         Some(&BeforeRequestInspectionErrors::PortNotAllowed {
             requested_port: 9999,
         })
@@ -198,7 +198,7 @@ async fn test_redirect_policy_runs_url_before_request_inspections_on_each_hop() 
         .await
         .unwrap_err();
     assert_eq!(
-        find_error_in_chain::<BeforeRequestInspectionErrors>(&proto_err),
+        Chain::new(&proto_err).find_map(|e| e.downcast_ref::<BeforeRequestInspectionErrors>()),
         Some(&BeforeRequestInspectionErrors::ProtocolNotAllowed {
             requested_protocol: Protocol::Http,
         })
@@ -218,7 +218,7 @@ async fn test_redirect_policy_runs_url_before_request_inspections_on_each_hop() 
         .await
         .unwrap_err();
     assert_eq!(
-        find_error_in_chain::<BeforeRequestInspectionErrors>(&ftp_err),
+        Chain::new(&ftp_err).find_map(|e| e.downcast_ref::<BeforeRequestInspectionErrors>()),
         Some(&BeforeRequestInspectionErrors::ProtocolNotSupported {
             requested_protocol: "ftp".to_string(),
         })

@@ -1,22 +1,26 @@
+use crate::after_request_inspection::{
+    AfterRequestInspectionErrors, inspect_after_request, validate_response_content,
+};
 use crate::before_request_inspection::inspect_before_request;
 use crate::config_file::HttpMethods;
-use crate::during_request_filter::prepare_upstream_request_headers;
-use crate::http_errors::extract_validated;
+use crate::during_request_filter::{filter_request_headers, filter_response_headers};
+use crate::http_errors::{PanierHttpJsonError, extract_validated};
+use crate::http_header_helper::remove_hop_by_hop_headers;
 use crate::inspection_http_errors::{
-    json_error_response, map_before_request_inspection_results_when_error,
-    map_upstream_reqwest_error,
+    map_after_request_inspection_error, map_after_request_inspection_results_when_error,
+    map_before_request_inspection_results_when_error, map_upstream_reqwest_error,
 };
+use crate::reqwest_dns_resolver::PanierReqwestDnsResolver;
+use crate::reqwest_redirect_policy::build_reqwest_redirect_policy;
 use crate::server::AppState;
-use crate::upstream_proxy::{
-    build_client_response, build_upstream_client, build_upstream_request_body,
-};
 use axum::body::{Body, HttpBody};
-use axum::debug_handler;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, Method, StatusCode};
-use axum::response::Response;
+use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::{Json, debug_handler};
 use axum_valid::{Validated, ValidifyRejection};
+use http_body_util::{BodyDataStream, BodyExt, LengthLimitError, Limited};
 use serde::Deserialize;
 use url::Url;
 use validify::Validate;
@@ -43,14 +47,30 @@ pub async fn on_proxy_request(
     };
 
     // prepare proxy
-    let Some(proxy) = state.config.proxies.get(&proxy_name) else {
-        return json_error_response(StatusCode::NOT_FOUND, "Proxy not found");
+    let config = state.config;
+    let proxy = match config.proxies.get(&proxy_name) {
+        Some(s) => s,
+        None => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(PanierHttpJsonError::new(Some(
+                    "Proxy not found".to_string(),
+                ))),
+            )
+                .into_response();
+        }
     };
 
     // before request inspection
     let http_method = match HttpMethods::try_from(&method) {
         Ok(o) => o,
-        Err(e) => return json_error_response(StatusCode::BAD_REQUEST, e.to_string()),
+        Err(e) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(PanierHttpJsonError::new(Some(e.to_string()))),
+            )
+                .into_response();
+        }
     };
 
     let before_request_inspection_results = inspect_before_request(
@@ -66,15 +86,31 @@ pub async fn on_proxy_request(
         return e;
     }
 
-    // prepare headers and upstream client
-    let filtered_headers = prepare_upstream_request_headers(proxy, &headers);
-    let client = match build_upstream_client(proxy, state.resolver) {
-        Ok(client) => client,
-        Err(err) => return json_error_response(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
-    };
-    let upstream_req_body = build_upstream_request_body(proxy, body);
+    // prepare headers
+    let mut filtered_headers = filter_request_headers(proxy, &remove_hop_by_hop_headers(&headers));
+    filtered_headers.remove(header::HOST);
+    filtered_headers.remove(header::CONTENT_LENGTH);
 
-    // send upstream request
+    // start request
+    let client = reqwest::Client::builder()
+        .dns_resolver(PanierReqwestDnsResolver::new(proxy, state.resolver))
+        .redirect(build_reqwest_redirect_policy(proxy))
+        .build()
+        .unwrap();
+
+    let upstream_req_body = if body.is_end_stream() {
+        reqwest::Body::default()
+    } else {
+        match proxy.http_request_size_limit {
+            Some(limit) => {
+                let max_bytes = usize::try_from(limit.as_u64()).unwrap_or(usize::MAX);
+                let limited = Limited::new(body, max_bytes);
+                reqwest::Body::wrap_stream(BodyDataStream::new(limited))
+            }
+            None => reqwest::Body::wrap_stream(body.into_data_stream()),
+        }
+    };
+
     let upstream_resp = match client
         .request(method, query_params.req.as_str())
         .headers(filtered_headers)
@@ -86,9 +122,75 @@ pub async fn on_proxy_request(
         Err(err) => return map_upstream_reqwest_error(proxy, &err),
     };
 
-    // after request inspection and response construction
-    match build_client_response(proxy, upstream_resp).await {
-        Ok(resp) => resp,
-        Err(err_resp) => err_resp,
+    // after request inspection
+    let after_request_inspection_results = inspect_after_request(
+        proxy,
+        upstream_resp.status().as_u16(),
+        upstream_resp.content_length().unwrap_or(0),
+    );
+
+    if let Err(e) =
+        map_after_request_inspection_results_when_error(&after_request_inspection_results)
+    {
+        return e;
     }
+
+    // build response
+    let http_resp: axum::http::Response<reqwest::Body> = upstream_resp.into();
+    let (parts, upstream_body) = http_resp.into_parts();
+    let mut response_headers =
+        filter_response_headers(proxy, &remove_hop_by_hop_headers(&parts.headers));
+
+    let response_body = if proxy.http_response_validate_content.is_some() {
+        let collected_bytes = match proxy.http_response_size_limit {
+            Some(limit) => {
+                let max_size_bytes = limit.as_u64();
+                let max_bytes = usize::try_from(max_size_bytes).unwrap_or(usize::MAX);
+                match Limited::new(upstream_body, max_bytes).collect().await {
+                    Ok(collected) => collected.to_bytes(),
+                    Err(err) => {
+                        if err.is::<LengthLimitError>() {
+                            return map_after_request_inspection_error(
+                                &AfterRequestInspectionErrors::ResponseBodyLimitExceeded {
+                                    max_size_bytes,
+                                },
+                            );
+                        }
+                        return (
+                            StatusCode::BAD_GATEWAY,
+                            Json(PanierHttpJsonError::new(Some(err.to_string()))),
+                        )
+                            .into_response();
+                    }
+                }
+            }
+            None => match upstream_body.collect().await {
+                Ok(collected) => collected.to_bytes(),
+                Err(err) => {
+                    return (
+                        StatusCode::BAD_GATEWAY,
+                        Json(PanierHttpJsonError::new(Some(err.to_string()))),
+                    )
+                        .into_response();
+                }
+            },
+        };
+
+        if let Err(err) = validate_response_content(proxy, &collected_bytes) {
+            return map_after_request_inspection_error(&err);
+        }
+
+        response_headers.remove(header::CONTENT_LENGTH);
+        Body::from(collected_bytes)
+    } else {
+        match proxy.http_response_size_limit {
+            Some(limit) => {
+                let max_bytes = usize::try_from(limit.as_u64()).unwrap_or(usize::MAX);
+                Body::new(Limited::new(upstream_body, max_bytes))
+            }
+            None => Body::new(upstream_body),
+        }
+    };
+
+    (parts.status, response_headers, response_body).into_response()
 }

@@ -4,7 +4,6 @@ use panier::commands::PanierCommands;
 use panier::config_file_tools::{merge_config, parse_config_file};
 use panier::logger::{initialize_default_logger, set_loglevel_by_config};
 use panier::server::start_server;
-use std::error::Error;
 use std::process::ExitCode;
 
 #[tokio::main]
