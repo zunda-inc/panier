@@ -2,8 +2,9 @@ use crate::before_request_inspection::inspect_before_request;
 use crate::config_file::HttpMethods;
 use crate::http_errors::{PanierHttpJsonError, extract_validated};
 use crate::inspection_http_errors::map_before_request_inspection_results_when_error;
+use crate::reqwest_dns_resolver::PanierReqwestDnsResolver;
 use crate::server::AppState;
-use axum::body::Body;
+use axum::body::{Body, HttpBody};
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
@@ -62,13 +63,23 @@ pub async fn on_proxy_request(
         }
     };
 
-    let before_request_inspection_results =
-        inspect_before_request(proxy, &query_params.req, &http_method);
+    let before_request_inspection_results = inspect_before_request(
+        proxy,
+        &query_params.req,
+        &http_method,
+        body.size_hint().lower(),
+    );
+
     if let Err(e) =
         map_before_request_inspection_results_when_error(&before_request_inspection_results)
     {
         return e;
     }
+
+    // start request
+    let client = reqwest::Client::builder()
+        .dns_resolver(PanierReqwestDnsResolver::new(proxy, state.resolver))
+        .build();
 
     let response_status = StatusCode::OK;
     let mut response_headers = HeaderMap::new();

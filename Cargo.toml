@@ -22,7 +22,7 @@ regex = "1.13.2"
 wildmatch = "2.7.0"
 thiserror = "2.0.21"
 bytesize = { version = "2.7.0", features = ["serde"] }
-reqwest = "0.13.5"
+reqwest = { version = "0.13.5", features = ["stream"] }
 tracing-subscriber = "0.3.23"
 axum-valid = { version = "0.25.0", default-features = false, features = ["basic", "validify", "into_json"] }
 validify = "2.0.0"

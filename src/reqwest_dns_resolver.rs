@@ -22,10 +22,10 @@ pub struct PanierReqwestDnsResolver {
 }
 
 impl PanierReqwestDnsResolver {
-    pub fn new(proxy: Proxy, resolver: Arc<Resolver<TokioRuntimeProvider>>) -> Self {
+    pub fn new(proxy: &Proxy, resolver: Arc<Resolver<TokioRuntimeProvider>>) -> Self {
         Self {
             inner: Arc::new(PanierReqwestDnsResolverInner {
-                proxy,
+                proxy: proxy.clone(),
                 resolved_hosts: Mutex::new(HashMap::new()),
                 resolver,
             }),

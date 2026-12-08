@@ -64,7 +64,7 @@ async fn test_resolve_returns_socket_addrs_with_port_zero(
     #[case] expected_ips: Vec<&str>,
 ) {
     let dns_resolver = PanierReqwestDnsResolver::new(
-        build_proxy_with_hosts(allow_hosts, deny_hosts),
+        &build_proxy_with_hosts(allow_hosts, deny_hosts),
         build_offline_resolver(DEFAULT_HOSTS_CONF),
     );
 
@@ -84,7 +84,7 @@ async fn test_resolve_returns_socket_addrs_with_port_zero(
 #[tokio::test]
 async fn test_resolve_propagates_disallowed_ip_error() {
     let dns_resolver = PanierReqwestDnsResolver::new(
-        build_proxy_with_hosts(None, Some(vec!["10.0.0.0/8"])),
+        &build_proxy_with_hosts(None, Some(vec!["10.0.0.0/8"])),
         build_offline_resolver(DEFAULT_HOSTS_CONF),
     );
 
@@ -99,7 +99,7 @@ async fn test_resolve_propagates_disallowed_ip_error() {
 #[tokio::test]
 async fn test_resolve_propagates_target_and_config_lookup_errors() {
     let unrestricted = PanierReqwestDnsResolver::new(
-        build_proxy_with_hosts(None, None),
+        &build_proxy_with_hosts(None, None),
         build_offline_resolver(DEFAULT_HOSTS_CONF),
     );
     let net_err = resolve_err(&unrestricted, "nonexistent.example.com").await;
@@ -109,7 +109,7 @@ async fn test_resolve_propagates_target_and_config_lookup_errors() {
     ));
 
     let with_missing_config_host = PanierReqwestDnsResolver::new(
-        build_proxy_with_hosts(Some(vec!["missing.example.com"]), None),
+        &build_proxy_with_hosts(Some(vec!["missing.example.com"]), None),
         build_offline_resolver(DEFAULT_HOSTS_CONF),
     );
     let config_err = resolve_err(&with_missing_config_host, "single.example.com").await;
@@ -192,7 +192,7 @@ async fn test_resolve_caches_config_hosts_across_calls_to_prevent_toctou() {
         ("target.example.test", (initial_ip, 0)),
     ])));
     let dns_resolver = PanierReqwestDnsResolver::new(
-        build_proxy_with_hosts(Some(vec!["allowed-config.example.test"]), None),
+        &build_proxy_with_hosts(Some(vec!["allowed-config.example.test"]), None),
         spawn_mock_dns_server(zone.clone()).await,
     );
 

@@ -16,6 +16,11 @@ pub enum BeforeRequestInspectionErrors {
     HostUnknown { url: Url },
     #[error("HTTP method {requested_method} is not allowed")]
     HttpMethodNotAllowed { requested_method: HttpMethods },
+    #[error("Request body size {estimated_size_bytes} exceeds limit {max_size_bytes}")]
+    RequestBodyTooLarge {
+        max_size_bytes: u64,
+        estimated_size_bytes: u64,
+    },
 }
 
 fn extract_url_protocol(url: &Url) -> Result<Protocol, BeforeRequestInspectionErrors> {
@@ -188,15 +193,42 @@ pub fn check_is_allowed_http_methods(
     Ok(())
 }
 
+pub fn check_is_allowed_estimated_body_size(
+    proxy: &Proxy,
+    estimated_body_size_bytes: u64,
+) -> Result<(), BeforeRequestInspectionErrors> {
+    let max_body_size_bytes = proxy.http_request_size_limit.and_then(|s| Some(s.as_u64()));
+
+    if max_body_size_bytes.is_none() {
+        return Ok(());
+    }
+
+    match max_body_size_bytes {
+        Some(max_body_size_bytes) => {
+            if estimated_body_size_bytes > max_body_size_bytes {
+                return Err(BeforeRequestInspectionErrors::RequestBodyTooLarge {
+                    max_size_bytes: max_body_size_bytes,
+                    estimated_size_bytes: estimated_body_size_bytes,
+                });
+            }
+        }
+        None => {}
+    }
+
+    Ok(())
+}
+
 pub fn inspect_before_request(
     proxy: &Proxy,
     url: &Url,
     http_method: &HttpMethods,
+    estimated_body_size_bytes: u64,
 ) -> Vec<Result<(), BeforeRequestInspectionErrors>> {
     vec![
         check_is_allowed_protocol_before_request(proxy, url),
         check_is_allowed_port_before_request(proxy, url),
         check_is_allowed_host_pattern(proxy, url),
         check_is_allowed_http_methods(proxy, http_method),
+        check_is_allowed_estimated_body_size(proxy, estimated_body_size_bytes),
     ]
 }
