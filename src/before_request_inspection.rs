@@ -187,3 +187,16 @@ pub fn check_is_allowed_http_methods(
 
     Ok(())
 }
+
+pub fn inspect_before_request(
+    proxy: &Proxy,
+    url: &Url,
+    http_method: &HttpMethods,
+) -> Vec<Result<(), BeforeRequestInspectionErrors>> {
+    vec![
+        check_is_allowed_protocol_before_request(proxy, url),
+        check_is_allowed_port_before_request(proxy, url),
+        check_is_allowed_host_pattern(proxy, url),
+        check_is_allowed_http_methods(proxy, http_method),
+    ]
+}

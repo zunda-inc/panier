@@ -1,7 +1,4 @@
-use crate::before_request_inspection::{
-    check_is_allowed_host_pattern, check_is_allowed_http_methods,
-    check_is_allowed_port_before_request, check_is_allowed_protocol_before_request,
-};
+use crate::before_request_inspection::inspect_before_request;
 use crate::config_file::HttpMethods;
 use crate::http_errors::{PanierHttpJsonError, extract_validated};
 use crate::inspection_http_errors::map_before_request_inspection_results_when_error;
@@ -65,13 +62,8 @@ pub async fn on_proxy_request(
         }
     };
 
-    let before_request_inspection_results = vec![
-        check_is_allowed_protocol_before_request(proxy, &query_params.req),
-        check_is_allowed_port_before_request(proxy, &query_params.req),
-        check_is_allowed_host_pattern(proxy, &query_params.req),
-        check_is_allowed_http_methods(proxy, &http_method),
-    ];
-
+    let before_request_inspection_results =
+        inspect_before_request(proxy, &query_params.req, &http_method);
     if let Err(e) =
         map_before_request_inspection_results_when_error(&before_request_inspection_results)
     {
