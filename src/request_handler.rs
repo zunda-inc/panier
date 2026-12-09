@@ -87,7 +87,7 @@ pub async fn on_proxy_request(
     }
 
     // prepare headers
-    let mut filtered_headers = filter_request_headers(proxy, &headers);
+    let filtered_headers = filter_request_headers(proxy, &headers);
 
     // start request
     let client = reqwest::Client::builder()
