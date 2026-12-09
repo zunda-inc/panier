@@ -83,6 +83,7 @@ pub fn map_upstream_reqwest_error(err: &reqwest::Error) -> Response {
                     StatusCode::BAD_GATEWAY
                 }
             };
+
             return (
                 status_code,
                 Json(PanierHttpJsonError::new(Some(during_err.to_string()))),
