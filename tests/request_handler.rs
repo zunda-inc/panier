@@ -236,6 +236,10 @@ async fn test_proxy_rejects_oversized_declared_and_chunked_request_bodies_with_4
     assert_eq!(chunked_resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
     let chunked_json: Value = serde_json::from_slice(&chunked_resp.bytes().await.unwrap()).unwrap();
     assert_eq!(chunked_json["error"], true);
+    assert_eq!(
+        chunked_json["message"],
+        "Request body size exceeds limit 8"
+    );
 }
 
 #[tokio::test]

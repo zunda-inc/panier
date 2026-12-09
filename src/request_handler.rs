@@ -4,6 +4,7 @@ use crate::after_request_inspection::{
 use crate::before_request_inspection::inspect_before_request;
 use crate::config_file::HttpMethods;
 use crate::during_request_filter::{filter_request_headers, filter_response_headers};
+use crate::during_request_inspection::DuringRequestInspectionErrors;
 use crate::http_errors::{PanierHttpJsonError, extract_validated};
 use crate::inspection_http_errors::{
     map_after_request_inspection_error, map_after_request_inspection_results_when_error,
@@ -101,8 +102,16 @@ pub async fn on_proxy_request(
     } else {
         match proxy.http_request_size_limit {
             Some(limit) => {
-                let max_bytes = usize::try_from(limit.as_u64()).unwrap_or(usize::MAX);
-                let limited = Limited::new(body, max_bytes);
+                let max_size_bytes = limit.as_u64();
+                let max_bytes = usize::try_from(max_size_bytes).unwrap_or(usize::MAX);
+                let limited = Limited::new(body, max_bytes).map_err(move |err| {
+                    if err.is::<LengthLimitError>() {
+                        DuringRequestInspectionErrors::RequestBodyLimitExceeded { max_size_bytes }
+                            .into()
+                    } else {
+                        err
+                    }
+                });
                 reqwest::Body::wrap_stream(BodyDataStream::new(limited))
             }
             None => reqwest::Body::wrap_stream(body.into_data_stream()),
@@ -117,7 +126,7 @@ pub async fn on_proxy_request(
         .await
     {
         Ok(resp) => resp,
-        Err(err) => return map_upstream_reqwest_error(proxy, &err),
+        Err(err) => return map_upstream_reqwest_error(&err),
     };
 
     // after request inspection

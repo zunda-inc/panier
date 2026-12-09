@@ -1,13 +1,11 @@
 use crate::after_request_inspection::AfterRequestInspectionErrors;
 use crate::before_request_inspection::BeforeRequestInspectionErrors;
-use crate::config_file::Proxy;
 use crate::during_request_inspection::DuringRequestInspectionErrors;
 use crate::http_errors::PanierHttpJsonError;
 use anyhow::Chain;
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use http_body_util::LengthLimitError;
 
 pub fn map_before_request_inspection_error(err: &BeforeRequestInspectionErrors) -> Response {
     let status_code = match err {
@@ -68,22 +66,8 @@ pub fn map_after_request_inspection_results_when_error(
     Ok(())
 }
 
-pub fn map_upstream_reqwest_error(proxy: &Proxy, err: &reqwest::Error) -> Response {
+pub fn map_upstream_reqwest_error(err: &reqwest::Error) -> Response {
     for cause in Chain::new(err) {
-        if cause.is::<LengthLimitError>() {
-            let max_size_bytes = proxy
-                .http_request_size_limit
-                .map(|s| s.as_u64())
-                .unwrap_or(0);
-            let limit_err =
-                DuringRequestInspectionErrors::RequestBodyLimitExceeded { max_size_bytes };
-            return (
-                StatusCode::PAYLOAD_TOO_LARGE,
-                Json(PanierHttpJsonError::new(Some(limit_err.to_string()))),
-            )
-                .into_response();
-        }
-
         if let Some(before_err) = cause.downcast_ref::<BeforeRequestInspectionErrors>() {
             return map_before_request_inspection_error(before_err);
         }
