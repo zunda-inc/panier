@@ -29,7 +29,8 @@ impl Default for PanierConfig {
 }
 
 /// Filtering and validation rules for a single proxy profile.
-#[derive(Clone, Deserialize, Debug, Default, PartialEq)]
+#[derive(Clone, Deserialize, Debug, PartialEq)]
+#[serde(default)]
 pub struct Proxy {
     /// Allowed upstream URL schemes.
     pub allow_protocols: Option<Vec<Protocol>>,
@@ -69,11 +70,34 @@ pub struct Proxy {
     pub http_response_drop_headers: Option<Vec<String>>,
 }
 
+impl Default for Proxy {
+    fn default() -> Self {
+        Self {
+            allow_protocols: None,
+            deny_protocols: None,
+            allow_ports: None,
+            deny_ports: None,
+            deny_hosts: None,
+            allow_hosts: None,
+            http_allow_methods: None,
+            http_deny_methods: None,
+            http_request_size_limit: None,
+            http_max_redirects: 10,
+            http_request_pass_headers: None,
+            http_request_drop_headers: None,
+            http_response_allow_status_codes: None,
+            http_response_deny_status_codes: None,
+            http_response_size_limit: None,
+            http_response_validate_content: None,
+            http_response_pass_headers: None,
+            http_response_drop_headers: None,
+        }
+    }
+}
+
 impl Proxy {
     pub fn new() -> Self {
-        let mut default = Self::default();
-        default.http_max_redirects = 10;
-        default
+        Self::default()
     }
 }
 

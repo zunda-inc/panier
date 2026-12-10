@@ -94,7 +94,7 @@ async fn spawn_redirect_test_server() -> u16 {
 async fn test_redirect_policy_unconfigured_max_redirects_follows_and_still_inspects_url() {
     let port = spawn_redirect_test_server().await;
     let proxy = build_proxy_with_hosts(None, Some(vec!["10.0.0.0/8"]));
-    assert_eq!(proxy.http_max_redirects, None);
+    assert_eq!(proxy.http_max_redirects, 10);
 
     let client = reqwest::Client::builder()
         .redirect(build_reqwest_redirect_policy(&proxy))
@@ -137,7 +137,7 @@ async fn test_redirect_policy_follows_within_max_redirects_and_rejects_excess() 
     let port = spawn_redirect_test_server().await;
 
     let allow_two = Proxy {
-        http_max_redirects: Some(2),
+        http_max_redirects: 2,
         ..Proxy::new()
     };
     let client_ok = reqwest::Client::builder()
@@ -153,7 +153,7 @@ async fn test_redirect_policy_follows_within_max_redirects_and_rejects_excess() 
     assert_eq!(resp.text().await.unwrap(), "reached final");
 
     let allow_one = Proxy {
-        http_max_redirects: Some(1),
+        http_max_redirects: 1,
         ..Proxy::new()
     };
     let client_exceed = reqwest::Client::builder()
@@ -171,7 +171,7 @@ async fn test_redirect_policy_follows_within_max_redirects_and_rejects_excess() 
     ));
 
     let allow_zero = Proxy {
-        http_max_redirects: Some(0),
+        http_max_redirects: 0,
         ..Proxy::new()
     };
     let client_zero = reqwest::Client::builder()
@@ -195,7 +195,7 @@ async fn test_redirect_policy_runs_url_before_request_inspections_on_each_hop() 
 
     // 1. Disallowed host / CIDR on redirect
     let mut host_proxy = build_proxy_with_hosts(None, Some(vec!["10.0.0.0/8"]));
-    host_proxy.http_max_redirects = Some(3);
+    host_proxy.http_max_redirects = 3;
     let client_host = reqwest::Client::builder()
         .redirect(build_reqwest_redirect_policy(&host_proxy))
         .build()
@@ -214,7 +214,7 @@ async fn test_redirect_policy_runs_url_before_request_inspections_on_each_hop() 
 
     // 2. Disallowed port on redirect
     let port_proxy = Proxy {
-        http_max_redirects: Some(3),
+        http_max_redirects: 3,
         deny_ports: Some(vec![9999]),
         ..Proxy::new()
     };
@@ -236,7 +236,7 @@ async fn test_redirect_policy_runs_url_before_request_inspections_on_each_hop() 
 
     // 3. Disallowed protocol (Http denied after initial request) & unsupported protocol (ftp)
     let proto_proxy = Proxy {
-        http_max_redirects: Some(3),
+        http_max_redirects: 3,
         allow_protocols: Some(vec![Protocol::Https]),
         ..Proxy::new()
     };
@@ -257,7 +257,7 @@ async fn test_redirect_policy_runs_url_before_request_inspections_on_each_hop() 
     );
 
     let unsupported_proxy = Proxy {
-        http_max_redirects: Some(3),
+        http_max_redirects: 3,
         ..Proxy::new()
     };
     let client_unsupported = reqwest::Client::builder()

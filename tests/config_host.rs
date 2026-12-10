@@ -24,6 +24,14 @@ use std::str::FromStr;
     "  *.example.com\n",
     ConfigHost::HostNamePattern(ConfigHostNamePattern::new("*.example.com").unwrap())
 )]
+#[case::hostname_trailing_dot(
+    "example.com.",
+    ConfigHost::HostName(ConfigHostName::new("example.com").unwrap())
+)]
+#[case::pattern_trailing_dot(
+    "*.example.com.",
+    ConfigHost::HostNamePattern(ConfigHostNamePattern::new("*.example.com").unwrap())
+)]
 fn test_new_valid_hosts(#[case] input: &str, #[case] expected: ConfigHost) {
     assert_eq!(ConfigHost::new(input), Ok(expected.clone()));
     assert_eq!(ConfigHost::try_from(input.to_string()), Ok(expected));

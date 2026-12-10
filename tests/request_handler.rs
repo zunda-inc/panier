@@ -256,7 +256,7 @@ async fn test_proxy_enforces_dns_ip_redirect_and_method_inspections() {
         Some(vec!["10.0.0.0/8"]),
     );
     proxy.http_allow_methods = Some(vec![HttpMethods::GET]);
-    proxy.http_max_redirects = Some(2);
+    proxy.http_max_redirects = 2;
 
     let panier_port = spawn_panier_server(HashMap::from([("sec".to_string(), proxy)])).await;
     let client = reqwest::Client::new();

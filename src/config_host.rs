@@ -66,11 +66,8 @@ impl ConfigIpAddress {
 impl ConfigHostName {
     pub fn new(host: impl AsRef<str>) -> Result<Self, ConfigHostError> {
         // Strip dot suffix(ex. `example.com.` is valid host and `example.com` is also valid host)
-        let host = host
-            .as_ref()
-            .trim()
-            .strip_suffix('.')
-            .unwrap_or(host.as_ref());
+        let trimmed = host.as_ref().trim();
+        let host = trimmed.strip_suffix('.').unwrap_or(trimmed);
 
         if parse_ip_net(host).is_none() && HOST_NAME_PATTERN_RE.is_match(host) {
             Ok(Self {
@@ -78,7 +75,7 @@ impl ConfigHostName {
             })
         } else {
             Err(ConfigHostError::InvalidHost {
-                host_name: host.to_string(),
+                host_name: trimmed.to_string(),
             })
         }
     }
@@ -101,11 +98,8 @@ impl ConfigHostName {
 impl ConfigHostNamePattern {
     pub fn new(pattern: impl AsRef<str>) -> Result<Self, ConfigHostError> {
         // Strip dot suffix(ex. `example.com.` is valid host and `example.com` is also valid host)
-        let pattern = pattern
-            .as_ref()
-            .trim()
-            .strip_suffix('.')
-            .unwrap_or(pattern.as_ref());
+        let trimmed = pattern.as_ref().trim();
+        let pattern = trimmed.strip_suffix('.').unwrap_or(trimmed);
 
         if parse_ip_net(pattern).is_none()
             && !HOST_NAME_PATTERN_RE.is_match(pattern)
@@ -116,7 +110,7 @@ impl ConfigHostNamePattern {
             })
         } else {
             Err(ConfigHostError::InvalidHost {
-                host_name: pattern.to_string(),
+                host_name: trimmed.to_string(),
             })
         }
     }

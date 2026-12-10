@@ -98,7 +98,7 @@ proxies:
                     http_allow_methods: Some(vec![HttpMethods::GET, HttpMethods::POST]),
                     http_deny_methods: Some(vec![HttpMethods::TRACE, HttpMethods::CONNECT]),
                     http_request_size_limit: Some(ByteSize::mb(2)),
-                    http_max_redirects: Some(3),
+                    http_max_redirects: 3,
                     http_request_pass_headers: Some(vec![
                         "Accept".to_string(),
                         "Content-Type".to_string(),
