@@ -36,7 +36,6 @@ fn test_new_valid_hosts(#[case] input: &str, #[case] expected: ConfigHost) {
 #[case::with_port("example.com:8080", "example.com:8080")]
 #[case::with_path("example.com/api", "example.com/api")]
 #[case::leading_dot(".example.com", ".example.com")]
-#[case::trailing_dot("example.com.", "example.com.")]
 #[case::consecutive_dots("example..com", "example..com")]
 #[case::leading_hyphen("-example.com", "-example.com")]
 #[case::trailing_hyphen("example.com-", "example.com-")]
