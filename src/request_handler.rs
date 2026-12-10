@@ -90,9 +90,14 @@ pub async fn on_proxy_request(
     let filtered_headers = filter_request_headers(proxy, &headers);
 
     // start request
+    let should_decompress = proxy.http_response_validate_content.is_some();
     let client = reqwest::Client::builder()
         .dns_resolver(PanierReqwestDnsResolver::new(proxy, state.resolver))
         .redirect(build_reqwest_redirect_policy(proxy))
+        .gzip(should_decompress)
+        .brotli(should_decompress)
+        .zstd(should_decompress)
+        .deflate(should_decompress)
         .build()
         .unwrap();
 
@@ -146,7 +151,15 @@ pub async fn on_proxy_request(
     let (parts, upstream_body) = http_resp.into_parts();
     let mut response_headers = filter_response_headers(proxy, &parts.headers);
 
-    let response_body = if proxy.http_response_validate_content.is_some() {
+    // RFC 9110 §6.4.1: HEAD, 1xx, 204, and 304 responses never carry a message body.
+    let has_no_message_body = http_method == HttpMethods::HEAD
+        || parts.status.is_informational()
+        || matches!(
+            parts.status,
+            StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED
+        );
+
+    let response_body = if proxy.http_response_validate_content.is_some() && !has_no_message_body {
         let collected_bytes = match proxy.http_response_size_limit {
             Some(limit) => {
                 let max_size_bytes = limit.as_u64();
@@ -186,6 +199,7 @@ pub async fn on_proxy_request(
         }
 
         response_headers.remove(header::TRANSFER_ENCODING);
+        response_headers.remove(header::CONTENT_LENGTH);
         Body::from(collected_bytes)
     } else {
         match proxy.http_response_size_limit {

@@ -148,6 +148,22 @@ fn test_check_is_allowed_port_before_request(
         requested_host: "admin.example.com".to_string(),
     })
 )]
+#[case::ip_only_allow_blocks_unlisted_domain(
+    Some(vec!["93.184.216.0/24"]),
+    None,
+    "https://api.example.com",
+    Err(BeforeRequestInspectionErrors::HostNotAllowed {
+        requested_host: "api.example.com".to_string(),
+    })
+)]
+#[case::ip_only_allow_blocks_unmatched_ip_literal(
+    Some(vec!["93.184.216.0/24"]),
+    None,
+    "http://192.168.1.10",
+    Err(BeforeRequestInspectionErrors::HostNotAllowed {
+        requested_host: "192.168.1.10".to_string(),
+    })
+)]
 fn test_check_is_allowed_host_pattern(
     #[case] allow_hosts: Option<Vec<&str>>,
     #[case] deny_hosts: Option<Vec<&str>>,

@@ -18,7 +18,6 @@ impl TryFrom<&Method> for HttpMethods {
             Method::POST => Ok(HttpMethods::POST),
             Method::PUT => Ok(HttpMethods::PUT),
             Method::DELETE => Ok(HttpMethods::DELETE),
-            Method::CONNECT => Ok(HttpMethods::CONNECT),
             Method::OPTIONS => Ok(HttpMethods::OPTIONS),
             Method::TRACE => Ok(HttpMethods::TRACE),
             Method::PATCH => Ok(HttpMethods::PATCH),

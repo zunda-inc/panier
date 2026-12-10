@@ -54,7 +54,7 @@ proxies:
     deny_hosts: ["10.0.0.0/8", "127.0.0.1"]
     allow_hosts: ["api.example.com", "*.trusted.example.org"]
     http_allow_methods: [get, post]
-    http_deny_methods: [trace, connect]
+    http_deny_methods: [trace]
     http_request_size_limit: "2MB"
     http_max_redirects: 3
     http_request_pass_headers: ["Accept", "Content-Type"]
@@ -95,7 +95,7 @@ proxies:
                         ConfigHost::new("*.trusted.example.org").unwrap(),
                     ]),
                     http_allow_methods: Some(vec![HttpMethods::GET, HttpMethods::POST]),
-                    http_deny_methods: Some(vec![HttpMethods::TRACE, HttpMethods::CONNECT]),
+                    http_deny_methods: Some(vec![HttpMethods::TRACE]),
                     http_request_size_limit: Some(ByteSize::mb(2)),
                     http_max_redirects: 3,
                     http_request_pass_headers: Some(vec![
@@ -134,8 +134,7 @@ fn test_deserialize_all_protocols_and_http_methods() {
     assert_eq!(protocols, vec![Protocol::Http, Protocol::Https]);
 
     let methods: Vec<HttpMethods> =
-        yaml_serde::from_str("[get, head, post, put, delete, connect, options, trace, patch]")
-            .unwrap();
+        yaml_serde::from_str("[get, head, post, put, delete, options, trace, patch]").unwrap();
     assert_eq!(
         methods,
         vec![
@@ -144,7 +143,6 @@ fn test_deserialize_all_protocols_and_http_methods() {
             HttpMethods::POST,
             HttpMethods::PUT,
             HttpMethods::DELETE,
-            HttpMethods::CONNECT,
             HttpMethods::OPTIONS,
             HttpMethods::TRACE,
             HttpMethods::PATCH,
@@ -162,6 +160,7 @@ fn test_deserialize_invalid_protocol_fails(#[case] yaml: &str) {
 #[rstest]
 #[case::uppercase_method("\"GET\"")]
 #[case::unsupported_method("\"purge\"")]
+#[case::connect_method("\"connect\"")]
 fn test_deserialize_invalid_http_method_fails(#[case] yaml: &str) {
     assert!(yaml_serde::from_str::<HttpMethods>(yaml).is_err());
 }

@@ -49,6 +49,18 @@ fn test_validate_response_content_none_skips_validation() {
 
 #[rstest]
 #[case::valid_without_depth_limit(None, r#"{"a": [1, {"b": true}]}"#, Ok(()))]
+#[case::depth_zero_allows_scalar_string(Some(0), r#""scalar""#, Ok(()))]
+#[case::depth_zero_allows_scalar_number(Some(0), "42", Ok(()))]
+#[case::depth_zero_rejects_array(
+    Some(0),
+    "[1]",
+    Err(AfterRequestInspectionErrors::MaxNestDepthExceeded { max_nest_depth: 0 })
+)]
+#[case::depth_zero_rejects_object(
+    Some(0),
+    r#"{"a": 1}"#,
+    Err(AfterRequestInspectionErrors::MaxNestDepthExceeded { max_nest_depth: 0 })
+)]
 #[case::nested_at_exact_limit(Some(2), r#"{"a": [1, 2]}"#, Ok(()))]
 #[case::nested_exceeding_limit(
     Some(1),
@@ -82,18 +94,36 @@ fn test_validate_response_content_json(
 }
 
 #[test]
-fn test_validate_response_content_json_default_depth_limit() {
-    let proxy = Proxy {
+fn test_validate_response_content_json_default_and_large_depth_limits() {
+    let default_proxy = Proxy {
         http_response_validate_content: Some(HttpResponseValidateContent::Json {
             max_nest_depth: None,
         }),
         ..Proxy::new()
     };
-    let deeply_nested = format!("{}0{}", "[".repeat(201), "]".repeat(201));
+    let depth_200 = format!("{}0{}", "[".repeat(200), "]".repeat(200));
+    let depth_201 = format!("{}0{}", "[".repeat(201), "]".repeat(201));
+    assert_eq!(validate_response_content(&default_proxy, depth_200), Ok(()));
     assert_eq!(
-        validate_response_content(&proxy, deeply_nested),
+        validate_response_content(&default_proxy, depth_201),
         Err(AfterRequestInspectionErrors::MaxNestDepthExceeded {
             max_nest_depth: 200,
+        })
+    );
+
+    let deep_proxy = Proxy {
+        http_response_validate_content: Some(HttpResponseValidateContent::Json {
+            max_nest_depth: Some(300),
+        }),
+        ..Proxy::new()
+    };
+    let depth_300 = format!("{}0{}", "[".repeat(300), "]".repeat(300));
+    let depth_301 = format!("{}0{}", "[".repeat(301), "]".repeat(301));
+    assert_eq!(validate_response_content(&deep_proxy, depth_300), Ok(()));
+    assert_eq!(
+        validate_response_content(&deep_proxy, depth_301),
+        Err(AfterRequestInspectionErrors::MaxNestDepthExceeded {
+            max_nest_depth: 300,
         })
     );
 }

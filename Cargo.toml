@@ -22,11 +22,12 @@ regex = "1.13.2"
 wildmatch = "2.7.0"
 thiserror = "2.0.21"
 bytesize = { version = "2.7.0", features = ["serde"] }
-reqwest = { version = "0.13.5", features = ["stream"] }
+reqwest = { version = "0.13.5", features = ["stream", "gzip", "brotli", "zstd", "deflate"] }
 axum-valid = { version = "0.25.0", default-features = false, features = ["basic", "validify", "into_json"] }
 validify = "2.0.0"
 enum-display = "0.2.1"
 serde_json = "1.0.154"
+serde_stacker = "0.1.14"
 jiter = { version = "0.19.0", default-features = false, features = ["serde"] }
 roxmltree = "0.21.2"
 hickory-resolver = { version = "0.26.4", features = ["tokio"] }

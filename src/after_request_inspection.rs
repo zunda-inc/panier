@@ -1,9 +1,9 @@
 use crate::config_file::{HttpResponseValidateContent, HttpResponseValidateContentType, Proxy};
+use crate::json_depth_visitor::JsonDepthVisitor;
 use jiter::JsonErrorType;
 use jiter::serde::JiterDeserializer;
 use roxmltree::ParsingOptions;
-use serde::Deserialize;
-use serde::de::IgnoredAny;
+use serde::de::DeserializeSeed;
 use thiserror::Error;
 
 #[derive(Error, Debug, PartialEq)]
@@ -122,7 +122,9 @@ fn validate_json(
         },
     };
 
-    IgnoredAny::deserialize(&mut de).map_err(map_err)?;
+    JsonDepthVisitor
+        .deserialize(serde_stacker::Deserializer::new(&mut de))
+        .map_err(map_err)?;
     de.finish().map_err(map_err)?;
 
     Ok(())

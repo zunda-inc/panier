@@ -152,7 +152,6 @@ pub enum HttpMethods {
     POST,
     PUT,
     DELETE,
-    CONNECT,
     OPTIONS,
     TRACE,
     PATCH,

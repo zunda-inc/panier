@@ -119,6 +119,22 @@ async fn spawn_mock_origin() -> u16 {
                     )],
                 )
             }),
+        )
+        .route("/no-content", get(|| async { StatusCode::NO_CONTENT }))
+        .route(
+            "/json-gzip-valid",
+            get(|| async {
+                // gzip-compressed `{"ok":true}`
+                const GZIP_JSON: &[u8] = &[
+                    31, 139, 8, 0, 0, 0, 0, 0, 0, 255, 171, 86, 202, 207, 86, 178, 42, 41, 42, 77,
+                    173, 5, 0, 144, 95, 212, 167, 11, 0, 0, 0,
+                ];
+                (
+                    StatusCode::OK,
+                    [(header::CONTENT_ENCODING, "gzip")],
+                    Bytes::from_static(GZIP_JSON),
+                )
+            }),
         );
 
     tokio::spawn(async move {
@@ -271,6 +287,40 @@ async fn test_proxy_enforces_dns_ip_redirect_and_method_inspections() {
         .unwrap();
     assert_eq!(missing_resp.status(), StatusCode::NOT_FOUND);
 
+    // Unsupported CONNECT method (origin-form `CONNECT /proxy/...`) -> 400
+    {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let connect_url = proxy_url(
+            panier_port,
+            "sec",
+            &format!("http://allowed.example.test:{origin_port}/json-valid"),
+        );
+        let path_and_query = format!(
+            "{}?{}",
+            connect_url.path(),
+            connect_url.query().unwrap_or("")
+        );
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", panier_port))
+            .await
+            .unwrap();
+        stream
+            .write_all(
+                format!(
+                    "CONNECT {path_and_query} HTTP/1.1\r\nHost: 127.0.0.1:{panier_port}\r\nConnection: close\r\n\r\n"
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        let mut raw_resp = String::new();
+        stream.read_to_string(&mut raw_resp).await.unwrap();
+        assert!(
+            raw_resp.starts_with("HTTP/1.1 400 Bad Request\r\n"),
+            "unexpected CONNECT response: {raw_resp}"
+        );
+        assert!(raw_resp.contains("HTTP method CONNECT is not supported"));
+    }
+
     // Disallowed method -> 403
     let method_resp = client
         .post(proxy_url(
@@ -396,6 +446,42 @@ async fn test_proxy_enforces_after_request_status_size_and_content_validation() 
         valid_chunked_json_resp.text().await.unwrap(),
         r#"{"ok": [1, 2]}"#
     );
+
+    // B-4: HEAD and 204 No Content succeed even when validate_content is enabled
+    let head_resp = client
+        .head(proxy_url(
+            panier_port,
+            "validated",
+            &format!("http://allowed.example.test:{origin_port}/json-valid"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(head_resp.status(), StatusCode::OK);
+
+    let no_content_resp = client
+        .get(proxy_url(
+            panier_port,
+            "validated",
+            &format!("http://allowed.example.test:{origin_port}/no-content"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(no_content_resp.status(), StatusCode::NO_CONTENT);
+
+    // B-5: Compressed upstream JSON (Content-Encoding: gzip) is decompressed and validated
+    let gzip_json_resp = client
+        .get(proxy_url(
+            panier_port,
+            "validated",
+            &format!("http://allowed.example.test:{origin_port}/json-gzip-valid"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(gzip_json_resp.status(), StatusCode::OK);
+    assert_eq!(gzip_json_resp.text().await.unwrap(), r#"{"ok":true}"#);
 
     // Invalid JSON -> 502
     let invalid_json_resp = client
