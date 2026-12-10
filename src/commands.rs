@@ -2,7 +2,7 @@ use clap::Parser;
 
 #[derive(Parser, Debug)]
 #[command(
-    about = "This simple tool checks whether there are any publicly disclosed vulnerabilities in a list of defined software.",
+    about = "Simple secure web proxy server.",
     long_about= None
 )]
 pub struct PanierCommands {
