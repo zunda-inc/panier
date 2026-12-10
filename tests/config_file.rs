@@ -1,8 +1,7 @@
 use bytesize::ByteSize;
 use log::LevelFilter;
 use panier::config_file::{
-    HttpMethods, HttpResponseValidateContent, HttpResponseValidateContentType, PanierConfig,
-    Protocol, Proxy,
+    HttpMethods, HttpResponseValidateContent, PanierConfig, Protocol, Proxy,
 };
 use panier::config_host::ConfigHost;
 use panier::listen_address::ListenAddress;
@@ -107,10 +106,8 @@ proxies:
                     http_response_allow_status_codes: Some(vec![200, 201]),
                     http_response_deny_status_codes: Some(vec![500, 502]),
                     http_response_size_limit: Some(ByteSize::mb(10)),
-                    http_response_validate_content: Some(HttpResponseValidateContent {
-                        content_type: HttpResponseValidateContentType::Json,
+                    http_response_validate_content: Some(HttpResponseValidateContent::Json {
                         max_nest_depth: Some(16),
-                        max_nodes: None,
                     }),
                     http_response_pass_headers: Some(vec!["Content-Type".to_string()]),
                     http_response_drop_headers: Some(vec!["Server".to_string()]),
@@ -119,9 +116,7 @@ proxies:
             (
                 "xml_feed".to_string(),
                 Proxy {
-                    http_response_validate_content: Some(HttpResponseValidateContent {
-                        content_type: HttpResponseValidateContentType::Xml,
-                        max_nest_depth: None,
+                    http_response_validate_content: Some(HttpResponseValidateContent::Xml {
                         max_nodes: Some(1000),
                     }),
                     ..Proxy::default()
@@ -175,6 +170,9 @@ fn test_deserialize_invalid_http_method_fails(#[case] yaml: &str) {
 #[case::missing_content_type("max_nest_depth: 10\n")]
 #[case::uppercase_json("content_type: JSON\n")]
 #[case::unsupported_html("content_type: html\n")]
+#[case::unknown_field("content_type: json\nmax_depth: 10\n")]
+#[case::json_with_max_nodes("content_type: json\nmax_nodes: 10\n")]
+#[case::xml_with_max_nest_depth("content_type: xml\nmax_nest_depth: 10\n")]
 fn test_deserialize_validate_content_invalid_fails(#[case] yaml: &str) {
     assert!(yaml_serde::from_str::<HttpResponseValidateContent>(yaml).is_err());
 }
@@ -185,6 +183,8 @@ fn test_deserialize_validate_content_invalid_fails(#[case] yaml: &str) {
 #[case::null_proxy("proxies:\n  default: null\n")]
 #[case::invalid_size("proxies:\n  p:\n    http_request_size_limit: \"invalid\"\n")]
 #[case::invalid_host("proxies:\n  p:\n    allow_hosts: [\"https://example.com\"]\n")]
+#[case::unknown_root_field("listen_addr: \"127.0.0.1:8080\"\n")]
+#[case::unknown_proxy_field("proxies:\n  p:\n    deny_host: [\"example.com\"]\n")]
 fn test_deserialize_invalid_panier_config_fails(#[case] yaml: &str) {
     assert!(yaml_serde::from_str::<PanierConfig>(yaml).is_err());
 }

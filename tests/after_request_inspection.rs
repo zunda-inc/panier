@@ -75,11 +75,7 @@ fn test_validate_response_content_json(
     #[case] expected: Result<(), AfterRequestInspectionErrors>,
 ) {
     let proxy = Proxy {
-        http_response_validate_content: Some(HttpResponseValidateContent {
-            content_type: HttpResponseValidateContentType::Json,
-            max_nest_depth,
-            max_nodes: None,
-        }),
+        http_response_validate_content: Some(HttpResponseValidateContent::Json { max_nest_depth }),
         ..Proxy::new()
     };
     assert_eq!(validate_response_content(&proxy, body), expected);
@@ -88,10 +84,8 @@ fn test_validate_response_content_json(
 #[test]
 fn test_validate_response_content_json_default_depth_limit() {
     let proxy = Proxy {
-        http_response_validate_content: Some(HttpResponseValidateContent {
-            content_type: HttpResponseValidateContentType::Json,
+        http_response_validate_content: Some(HttpResponseValidateContent::Json {
             max_nest_depth: None,
-            max_nodes: None,
         }),
         ..Proxy::new()
     };
@@ -132,11 +126,7 @@ fn test_validate_response_content_xml(
     #[case] expected: Result<(), AfterRequestInspectionErrors>,
 ) {
     let proxy = Proxy {
-        http_response_validate_content: Some(HttpResponseValidateContent {
-            content_type: HttpResponseValidateContentType::Xml,
-            max_nest_depth: None,
-            max_nodes,
-        }),
+        http_response_validate_content: Some(HttpResponseValidateContent::Xml { max_nodes }),
         ..Proxy::new()
     };
     assert_eq!(validate_response_content(&proxy, body), expected);

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 /// Root configuration for Panier.
 #[derive(Clone, Deserialize, Debug, PartialEq)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct PanierConfig {
     /// Named proxy profiles keyed by proxy name.
     pub proxies: HashMap<String, Proxy>,
@@ -30,7 +30,7 @@ impl Default for PanierConfig {
 
 /// Filtering and validation rules for a single proxy profile.
 #[derive(Clone, Deserialize, Debug, PartialEq)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Proxy {
     /// Allowed upstream URL schemes.
     pub allow_protocols: Option<Vec<Protocol>>,
@@ -103,13 +103,18 @@ impl Proxy {
 
 /// Content validation rules for an HTTP response body.
 #[derive(Clone, Deserialize, Debug, PartialEq)]
-pub struct HttpResponseValidateContent {
-    /// Expected format of the response body.
-    pub content_type: HttpResponseValidateContentType,
-    /// Maximum allowed nesting depth of JSON data.
-    pub max_nest_depth: Option<u32>,
-    /// Maximum allowed number of nodes in XML data.
-    pub max_nodes: Option<u32>,
+#[serde(tag = "content_type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum HttpResponseValidateContent {
+    // content_type: json
+    Json {
+        /// Maximum allowed nesting depth of JSON data.
+        max_nest_depth: Option<u32>,
+    },
+    // content_type: xml
+    Xml {
+        /// Maximum allowed number of nodes in XML data.
+        max_nodes: Option<u32>,
+    },
 }
 
 /// Supported formats for HTTP response body validation.

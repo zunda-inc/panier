@@ -1,4 +1,4 @@
-use crate::config_file::{HttpResponseValidateContentType, Proxy};
+use crate::config_file::{HttpResponseValidateContent, HttpResponseValidateContentType, Proxy};
 use jiter::JsonErrorType;
 use jiter::serde::JiterDeserializer;
 use roxmltree::ParsingOptions;
@@ -91,11 +91,11 @@ pub fn validate_response_content(
     };
 
     let body = response_body.as_ref();
-    match validate_config.content_type {
-        HttpResponseValidateContentType::Json => {
-            validate_json(body, validate_config.max_nest_depth)
+    match validate_config {
+        HttpResponseValidateContent::Json { max_nest_depth } => {
+            validate_json(body, *max_nest_depth)
         }
-        HttpResponseValidateContentType::Xml => validate_xml(body, validate_config.max_nodes),
+        HttpResponseValidateContent::Xml { max_nodes } => validate_xml(body, *max_nodes),
     }
 }
 

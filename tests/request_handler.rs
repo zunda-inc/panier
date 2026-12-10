@@ -6,9 +6,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::routing::{get, post};
 use bytesize::ByteSize;
 use common::{build_offline_resolver, build_proxy_with_hosts};
-use panier::config_file::{
-    HttpMethods, HttpResponseValidateContent, HttpResponseValidateContentType, PanierConfig, Proxy,
-};
+use panier::config_file::{HttpMethods, HttpResponseValidateContent, PanierConfig, Proxy};
 use panier::server::{AppState, build_router};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -342,10 +340,8 @@ async fn test_proxy_enforces_after_request_status_size_and_content_validation() 
     let validated_proxy = Proxy {
         http_response_deny_status_codes: Some(vec![418]),
         http_response_size_limit: Some(ByteSize::b(20)),
-        http_response_validate_content: Some(HttpResponseValidateContent {
-            content_type: HttpResponseValidateContentType::Json,
+        http_response_validate_content: Some(HttpResponseValidateContent::Json {
             max_nest_depth: Some(3),
-            max_nodes: None,
         }),
         ..Proxy::new()
     };
