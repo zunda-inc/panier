@@ -86,7 +86,9 @@ impl ConfigHostName {
     }
 
     pub fn is_host_matches(&self, host: impl AsRef<str>) -> bool {
-        self.host == host.as_ref()
+        let host = host.as_ref();
+        self.host
+            .eq_ignore_ascii_case(host.strip_suffix('.').unwrap_or(host))
     }
 }
 
@@ -98,7 +100,7 @@ impl ConfigHostNamePattern {
             && HOST_NAME_WILD_PATTERN_RE.is_match(pattern)
         {
             Ok(Self {
-                pattern: WildMatch::new(pattern),
+                pattern: WildMatch::new_case_insensitive(pattern),
             })
         } else {
             Err(ConfigHostError::InvalidHost {
@@ -108,7 +110,9 @@ impl ConfigHostNamePattern {
     }
 
     pub fn is_host_name_pattern_matches(&self, hostname: impl AsRef<str>) -> bool {
-        self.pattern.matches(hostname.as_ref())
+        let hostname = hostname.as_ref();
+        self.pattern
+            .matches(hostname.strip_suffix('.').unwrap_or(hostname))
     }
 }
 
@@ -124,7 +128,7 @@ impl ConfigHost {
             }))
         } else if HOST_NAME_WILD_PATTERN_RE.is_match(host) {
             Ok(ConfigHost::HostNamePattern(ConfigHostNamePattern {
-                pattern: WildMatch::new(host),
+                pattern: WildMatch::new_case_insensitive(host),
             }))
         } else {
             Err(ConfigHostError::InvalidHost {

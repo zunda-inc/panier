@@ -37,6 +37,15 @@ async fn spawn_redirect_test_server() -> u16 {
         )
         .route("/final", get(|| async { "reached final" }))
         .route(
+            "/loop",
+            get(move || async move {
+                (
+                    StatusCode::FOUND,
+                    [(header::LOCATION, format!("http://127.0.0.1:{port}/loop"))],
+                )
+            }),
+        )
+        .route(
             "/to-denied-host",
             get(|| async {
                 (
@@ -99,6 +108,16 @@ async fn test_redirect_policy_unconfigured_max_redirects_follows_and_still_inspe
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     assert_eq!(resp.text().await.unwrap(), "reached final");
+
+    let loop_err = client
+        .get(format!("http://127.0.0.1:{port}/loop"))
+        .send()
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        Chain::new(&loop_err).find_map(|e| e.downcast_ref::<DuringRequestInspectionErrors>()),
+        Some(DuringRequestInspectionErrors::MaxRedirectsExceeded { max_redirects: 10 })
+    ));
 
     let host_err = client
         .get(format!("http://127.0.0.1:{port}/to-denied-host"))

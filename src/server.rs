@@ -24,9 +24,6 @@ pub fn build_router(state: AppState) -> Router {
 }
 
 pub async fn start_server(config: &PanierConfig) -> Result<(), Box<dyn std::error::Error>> {
-    // initialize tracing
-    tracing_subscriber::fmt::init();
-
     // build our application with a route
     let app = build_router(AppState {
         config: Arc::new(config.clone()),

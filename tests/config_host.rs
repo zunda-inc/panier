@@ -86,7 +86,9 @@ fn test_is_ip_address_in_range(
 #[rstest]
 #[case::exact_match("example.com", "example.com", true)]
 #[case::subdomain_mismatch("example.com", "sub.example.com", false)]
-#[case::case_sensitive_mismatch("example.com", "EXAMPLE.COM", false)]
+#[case::case_insensitive_match("example.com", "EXAMPLE.COM", true)]
+#[case::trailing_dot_match("example.com", "example.com.", true)]
+#[case::mixed_case_config_and_target("Example.COM", "example.com", true)]
 fn test_is_host_matches(#[case] configured: &str, #[case] target: &str, #[case] expected: bool) {
     let host = ConfigHostName::new(configured).unwrap();
     assert_eq!(host.as_str(), configured);
@@ -99,7 +101,8 @@ fn test_is_host_matches(#[case] configured: &str, #[case] target: &str, #[case] 
 #[case::leading_star_root_mismatch("*.example.com", "example.com", false)]
 #[case::question_single_char("api-?.example.com", "api-1.example.com", true)]
 #[case::question_two_chars_mismatch("api-?.example.com", "api-12.example.com", false)]
-#[case::case_sensitive_mismatch("*.example.com", "sub.EXAMPLE.com", false)]
+#[case::case_insensitive_match("*.example.com", "sub.EXAMPLE.com", true)]
+#[case::trailing_dot_match("*.example.com", "sub.example.com.", true)]
 fn test_is_host_name_pattern_matches(
     #[case] configured: &str,
     #[case] target: &str,
