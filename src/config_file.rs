@@ -49,8 +49,8 @@ pub struct Proxy {
     pub http_deny_methods: Option<Vec<HttpMethods>>,
     /// Maximum allowed HTTP request body size.
     pub http_request_size_limit: Option<ByteSize>,
-    /// Maximum number of HTTP redirects to follow.
-    pub http_max_redirects: Option<u32>,
+    /// Maximum number of HTTP redirects to follow. Default is 10.
+    pub http_max_redirects: u32,
     /// Request header names explicitly forwarded to the upstream.
     pub http_request_pass_headers: Option<Vec<String>>,
     /// Request header names stripped before forwarding to the upstream.
@@ -71,7 +71,9 @@ pub struct Proxy {
 
 impl Proxy {
     pub fn new() -> Self {
-        Self::default()
+        let mut default = Self::default();
+        default.http_max_redirects = 10;
+        default
     }
 }
 
