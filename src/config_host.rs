@@ -65,7 +65,13 @@ impl ConfigIpAddress {
 
 impl ConfigHostName {
     pub fn new(host: impl AsRef<str>) -> Result<Self, ConfigHostError> {
-        let host = host.as_ref().trim();
+        // Strip dot suffix(ex. `example.com.` is valid host and `example.com` is also valid host)
+        let host = host
+            .as_ref()
+            .trim()
+            .strip_suffix('.')
+            .unwrap_or(host.as_ref());
+
         if parse_ip_net(host).is_none() && HOST_NAME_PATTERN_RE.is_match(host) {
             Ok(Self {
                 host: host.to_string(),
@@ -80,21 +86,27 @@ impl ConfigHostName {
     pub fn as_str(&self) -> &str {
         &self.host
     }
-    
+
     pub fn as_string(&self) -> String {
         self.host.clone()
     }
 
     pub fn is_host_matches(&self, host: impl AsRef<str>) -> bool {
-        let host = host.as_ref();
-        self.host
-            .eq_ignore_ascii_case(host.strip_suffix('.').unwrap_or(host))
+        // Strip dot suffix(ex. `example.com.` is valid host and `example.com` is also valid host)
+        let host = host.as_ref().strip_suffix('.').unwrap_or(host.as_ref());
+        self.host.eq_ignore_ascii_case(host)
     }
 }
 
 impl ConfigHostNamePattern {
     pub fn new(pattern: impl AsRef<str>) -> Result<Self, ConfigHostError> {
-        let pattern = pattern.as_ref().trim();
+        // Strip dot suffix(ex. `example.com.` is valid host and `example.com` is also valid host)
+        let pattern = pattern
+            .as_ref()
+            .trim()
+            .strip_suffix('.')
+            .unwrap_or(pattern.as_ref());
+
         if parse_ip_net(pattern).is_none()
             && !HOST_NAME_PATTERN_RE.is_match(pattern)
             && HOST_NAME_WILD_PATTERN_RE.is_match(pattern)
@@ -110,9 +122,12 @@ impl ConfigHostNamePattern {
     }
 
     pub fn is_host_name_pattern_matches(&self, hostname: impl AsRef<str>) -> bool {
-        let hostname = hostname.as_ref();
-        self.pattern
-            .matches(hostname.strip_suffix('.').unwrap_or(hostname))
+        let hostname = hostname
+            .as_ref()
+            .strip_suffix('.')
+            .unwrap_or(hostname.as_ref());
+
+        self.pattern.matches(hostname)
     }
 }
 
@@ -120,21 +135,21 @@ impl ConfigHost {
     pub fn new(host: impl AsRef<str>) -> Result<ConfigHost, ConfigHostError> {
         let host = host.as_ref().trim();
 
-        if let Some(ip_net) = parse_ip_net(host) {
-            Ok(ConfigHost::IpAddress(ConfigIpAddress { ip_net }))
-        } else if HOST_NAME_PATTERN_RE.is_match(host) {
-            Ok(ConfigHost::HostName(ConfigHostName {
-                host: host.to_string(),
-            }))
-        } else if HOST_NAME_WILD_PATTERN_RE.is_match(host) {
-            Ok(ConfigHost::HostNamePattern(ConfigHostNamePattern {
-                pattern: WildMatch::new_case_insensitive(host),
-            }))
-        } else {
-            Err(ConfigHostError::InvalidHost {
-                host_name: host.to_string(),
-            })
+        if let Ok(config_ip_address) = ConfigIpAddress::new(host) {
+            return Ok(ConfigHost::IpAddress(config_ip_address));
         }
+
+        if let Ok(hostname) = ConfigHostName::new(host) {
+            return Ok(ConfigHost::HostName(hostname));
+        }
+
+        if let Ok(hostname_pattern) = ConfigHostNamePattern::new(host) {
+            return Ok(ConfigHost::HostNamePattern(hostname_pattern));
+        }
+
+        Err(ConfigHostError::InvalidHost {
+            host_name: host.to_string(),
+        })
     }
 
     pub fn is_match_from_url_host_str(&self, url_host: impl AsRef<str>) -> bool {
