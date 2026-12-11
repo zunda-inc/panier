@@ -303,6 +303,19 @@ async fn test_proxy_enforces_dns_ip_redirect_and_method_inspections() {
         .unwrap();
     assert_eq!(missing_resp.status(), StatusCode::NOT_FOUND);
 
+    // Unencoded '&' in `?req=...` producing unknown query parameter -> 400
+    let unencoded_query_resp = client
+        .get(format!(
+            "http://127.0.0.1:{panier_port}/proxy/sec?req=http://allowed.example.test:{origin_port}/json-valid?a=1&b=2"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unencoded_query_resp.status(), StatusCode::BAD_REQUEST);
+    let unencoded_query_json: Value =
+        serde_json::from_slice(&unencoded_query_resp.bytes().await.unwrap()).unwrap();
+    assert_eq!(unencoded_query_json["error"], true);
+
     // Unsupported CONNECT method (origin-form `CONNECT /proxy/...`) -> 400
     {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};

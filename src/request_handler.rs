@@ -26,6 +26,7 @@ use url::Url;
 use validify::Validate;
 
 #[derive(Debug, Validate, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ProxyRequestQuery {
     /// Request URL comes here.
     #[validate(url)]

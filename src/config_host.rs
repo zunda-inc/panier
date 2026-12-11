@@ -59,7 +59,7 @@ impl ConfigIpAddress {
     }
 
     pub fn is_ip_address_in_range(&self, ip_address: IpAddr) -> bool {
-        self.ip_net.contains(&ip_address)
+        self.ip_net.contains(&ip_address) || self.ip_net.contains(&ip_address.to_canonical())
     }
 }
 
@@ -90,7 +90,7 @@ impl ConfigHostName {
 
     pub fn is_host_matches(&self, host: impl AsRef<str>) -> bool {
         // Strip dot suffix(ex. `example.com.` is valid host and `example.com` is also valid host)
-        let host = host.as_ref().strip_suffix('.').unwrap_or(host.as_ref());
+        let host = host.as_ref().trim_end_matches('.');
         self.host.eq_ignore_ascii_case(host)
     }
 }
@@ -116,10 +116,7 @@ impl ConfigHostNamePattern {
     }
 
     pub fn is_host_name_pattern_matches(&self, hostname: impl AsRef<str>) -> bool {
-        let hostname = hostname
-            .as_ref()
-            .strip_suffix('.')
-            .unwrap_or(hostname.as_ref());
+        let hostname = hostname.as_ref().trim_end_matches('.');
 
         self.pattern.matches(hostname)
     }

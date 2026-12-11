@@ -164,6 +164,22 @@ fn test_check_is_allowed_port_before_request(
         requested_host: "192.168.1.10".to_string(),
     })
 )]
+#[case::deny_ipv4_cidr_blocks_ipv4_mapped_ipv6_literal(
+    None,
+    Some(vec!["127.0.0.0/8"]),
+    "http://[::ffff:127.0.0.1]:8080/",
+    Err(BeforeRequestInspectionErrors::HostNotAllowed {
+        requested_host: "[::ffff:7f00:1]".to_string(),
+    })
+)]
+#[case::deny_hostname_blocks_multiple_trailing_dots(
+    None,
+    Some(vec!["denied.example.com"]),
+    "http://denied.example.com../",
+    Err(BeforeRequestInspectionErrors::HostNotAllowed {
+        requested_host: "denied.example.com..".to_string(),
+    })
+)]
 fn test_check_is_allowed_host_pattern(
     #[case] allow_hosts: Option<Vec<&str>>,
     #[case] deny_hosts: Option<Vec<&str>>,

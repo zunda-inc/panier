@@ -70,6 +70,18 @@ const DEFAULT_HOSTS_CONF: &str = "\
     vec!["192.168.10.20"],
     Err("192.168.10.20")
 )]
+#[case::deny_ipv4_cidr_blocks_ipv4_mapped_ipv6_resolved_ip(
+    None,
+    Some(vec!["10.0.0.0/8"]),
+    vec!["::ffff:10.0.0.5"],
+    Err("::ffff:10.0.0.5")
+)]
+#[case::deny_hostname_blocks_ipv4_mapped_ipv6_resolved_ip(
+    None,
+    Some(vec!["denied.example.com"]),
+    vec!["::ffff:192.168.10.20"],
+    Err("::ffff:192.168.10.20")
+)]
 #[tokio::test]
 async fn test_check_is_allowed_ip_address(
     #[case] allow_hosts: Option<Vec<&str>>,
@@ -122,7 +134,7 @@ async fn test_check_is_allowed_ip_address_populates_resolved_hosts_for_allow_and
 
 #[tokio::test]
 async fn test_check_is_allowed_ip_address_reuses_cached_resolved_hosts_without_re_resolving() {
-    let proxy = build_proxy_with_hosts(Some(vec!["cached.example.com"]), None);
+    let proxy = build_proxy_with_hosts(Some(vec!["Cached.EXAMPLE.com"]), None);
     let empty_resolver = build_offline_resolver("");
     let mut resolved_hosts = HashMap::from([(
         "cached.example.com".to_string(),
