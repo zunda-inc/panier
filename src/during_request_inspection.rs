@@ -1,0 +1,96 @@
+use crate::config_file::Proxy;
+use crate::config_host::{ConfigHost, ConfigHostName};
+use hickory_resolver::Resolver;
+use hickory_resolver::lookup_ip::LookupIp;
+use hickory_resolver::net::NetError;
+use hickory_resolver::net::runtime::TokioRuntimeProvider;
+use std::collections::HashMap;
+use std::net::IpAddr;
+use thiserror::Error;
+
+#[derive(Error, Debug)]
+pub enum DuringRequestInspectionErrors {
+    #[error("IP address {ip_address} is not allowed")]
+    IPAddressNotAllowed { ip_address: IpAddr },
+    #[error("Failed to lookup host {host}. Inner error: {inner_error}")]
+    FailedToLookupHost { host: String, inner_error: NetError },
+    #[error("Redirect count exceeds maximum allowed redirects {max_redirects}")]
+    MaxRedirectsExceeded { max_redirects: u32 },
+    #[error("Request body size exceeds limit {max_size_bytes}")]
+    RequestBodyLimitExceeded { max_size_bytes: u64 },
+}
+
+pub async fn check_is_allowed_ip_address(
+    proxy: &Proxy,
+    target_resolved_results: &LookupIp,
+    resolver: &Resolver<TokioRuntimeProvider>,
+    resolved_hosts: &mut HashMap<String, LookupIp>,
+) -> Result<(), DuringRequestInspectionErrors> {
+    let allow_hosts = &proxy.allow_hosts;
+    let deny_hosts = &proxy.deny_hosts;
+
+    let mut resolve_list = allow_hosts.as_ref().unwrap_or(&vec![]).clone();
+    resolve_list.append(&mut deny_hosts.as_ref().unwrap_or(&vec![]).clone());
+
+    for x in resolve_list {
+        match x {
+            ConfigHost::HostName(config_host) => {
+                // Don't resolve if already resolved(Will cause TOCTOU)
+                if resolved_hosts.contains_key(config_host.as_str()) {
+                    continue;
+                }
+
+                let resolved_ips = config_host.lookup_ip(resolver).await?;
+                resolved_hosts.insert(config_host.as_string(), resolved_ips);
+            }
+            _ => {}
+        }
+    }
+
+    if let Some(deny_hosts) = deny_hosts {
+        for ip_address in target_resolved_results.iter() {
+            if is_ip_matched_in_config_hosts(ip_address, deny_hosts, resolved_hosts) {
+                return Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address });
+            }
+        }
+    }
+
+    if let Some(allow_hosts) = allow_hosts {
+        for ip_address in target_resolved_results.iter() {
+            if !is_ip_matched_in_config_hosts(ip_address, allow_hosts, resolved_hosts) {
+                return Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address });
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn is_ip_matched_in_config_hosts(
+    ip_address: IpAddr,
+    config_hosts: &[ConfigHost],
+    resolved_hosts: &HashMap<String, LookupIp>,
+) -> bool {
+    config_hosts.iter().any(|config_host| match config_host {
+        ConfigHost::IpAddress(config_ip) => config_ip.is_ip_address_in_range(ip_address),
+        ConfigHost::HostName(config_host_name) => resolved_hosts
+            .get(config_host_name.as_str())
+            .is_some_and(|lookup| lookup.iter().any(|resolved_ip| resolved_ip == ip_address)),
+        // Won't check host name pattern on this phase(Should be checked on before_request_inspection and during redirect)
+        ConfigHost::HostNamePattern(_) => false,
+    })
+}
+
+impl ConfigHostName {
+    async fn lookup_ip(
+        &self,
+        resolver: &Resolver<TokioRuntimeProvider>,
+    ) -> Result<LookupIp, DuringRequestInspectionErrors> {
+        Ok(resolver.lookup_ip(self.as_str()).await.map_err(|e| {
+            DuringRequestInspectionErrors::FailedToLookupHost {
+                host: self.as_string(),
+                inner_error: e,
+            }
+        })?)
+    }
+}

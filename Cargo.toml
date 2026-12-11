@@ -2,5 +2,38 @@
 name = "panier"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.91"
+license = "MIT"
+repository = "https://github.com/zunda-inc/panier"
+keywords = ["security", "proxy", "secure-web-proxy"]
+categories = ["security"]
 
 [dependencies]
+tokio = { version = "1.54.1", features = ["full"] }
+yaml_serde = "0.10.7"
+serde = { version = "1.0.229", features = ["derive"] }
+simplelog = "0.12.2"
+log = { version = "0.4.35", features = ["serde"] }
+url = { version = "2.5.9", features = ["serde"] }
+axum = { version = "0.8.9", features = ["macros"] }
+clap = { version = "4.6.10", features = ["derive", "env"] }
+ipnet = "2.12.3"
+regex = "1.13.2"
+wildmatch = "2.7.0"
+thiserror = "2.0.21"
+bytesize = { version = "2.7.0", features = ["serde"] }
+reqwest = { version = "0.13.5", features = ["stream", "gzip", "brotli", "zstd", "deflate"] }
+axum-valid = { version = "0.25.0", default-features = false, features = ["basic", "validify", "into_json"] }
+validify = "2.0.0"
+enum-display = "0.2.1"
+serde_json = "1.0.154"
+serde_stacker = "0.1.14"
+jiter = { version = "0.19.0", default-features = false, features = ["serde"] }
+roxmltree = "0.21.2"
+hickory-resolver = { version = "0.26.4", features = ["tokio"] }
+http-body-util = "0.1.5"
+anyhow = "1.0.105"
+
+[dev-dependencies]
+rstest = "0.29.1"
+tempfile = "3.27.0"

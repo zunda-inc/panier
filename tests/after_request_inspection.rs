@@ -1,0 +1,211 @@
+use bytesize::ByteSize;
+use panier::after_request_inspection::{
+    AfterRequestInspectionErrors, check_is_allowed_estimated_response_body_size,
+    check_is_allowed_response_code, inspect_after_request, validate_response_content,
+};
+use panier::config_file::{HttpResponseValidateContent, HttpResponseValidateContentType, Proxy};
+use rstest::rstest;
+
+#[rstest]
+#[case::both_none_allows_any_code(None, None, 500, Ok(()))]
+#[case::deny_only_blocks_matched(
+    None,
+    Some(vec![500, 502]),
+    500,
+    Err(AfterRequestInspectionErrors::NotAllowedResponseCode { code: 500 })
+)]
+#[case::deny_only_allows_unmatched(None, Some(vec![500, 502]), 200, Ok(()))]
+#[case::allow_only_allows_matched(Some(vec![200, 201]), None, 200, Ok(()))]
+#[case::allow_only_blocks_unmatched(
+    Some(vec![200, 201]),
+    None,
+    404,
+    Err(AfterRequestInspectionErrors::NotAllowedResponseCode { code: 404 })
+)]
+#[case::deny_takes_precedence_over_allow(
+    Some(vec![200, 204]),
+    Some(vec![204]),
+    204,
+    Err(AfterRequestInspectionErrors::NotAllowedResponseCode { code: 204 })
+)]
+fn test_check_is_allowed_response_code(
+    #[case] allow_codes: Option<Vec<u16>>,
+    #[case] deny_codes: Option<Vec<u16>>,
+    #[case] response_code: u16,
+    #[case] expected: Result<(), AfterRequestInspectionErrors>,
+) {
+    let proxy = Proxy {
+        http_response_allow_status_codes: allow_codes,
+        http_response_deny_status_codes: deny_codes,
+        ..Proxy::new()
+    };
+    assert_eq!(check_is_allowed_response_code(&proxy, response_code), expected);
+}
+
+#[test]
+fn test_validate_response_content_none_skips_validation() {
+    assert_eq!(validate_response_content(&Proxy::new(), "not json or xml"), Ok(()));
+}
+
+#[rstest]
+#[case::valid_without_depth_limit(None, r#"{"a": [1, {"b": true}]}"#, Ok(()))]
+#[case::depth_zero_allows_scalar_string(Some(0), r#""scalar""#, Ok(()))]
+#[case::depth_zero_allows_scalar_number(Some(0), "42", Ok(()))]
+#[case::depth_zero_rejects_array(
+    Some(0),
+    "[1]",
+    Err(AfterRequestInspectionErrors::MaxNestDepthExceeded { max_nest_depth: 0 })
+)]
+#[case::depth_zero_rejects_object(
+    Some(0),
+    r#"{"a": 1}"#,
+    Err(AfterRequestInspectionErrors::MaxNestDepthExceeded { max_nest_depth: 0 })
+)]
+#[case::nested_at_exact_limit(Some(2), r#"{"a": [1, 2]}"#, Ok(()))]
+#[case::nested_exceeding_limit(
+    Some(1),
+    r#"{"a": [1, 2]}"#,
+    Err(AfterRequestInspectionErrors::MaxNestDepthExceeded { max_nest_depth: 1 })
+)]
+#[case::invalid_malformed_json(
+    None,
+    r#"{"a": invalid}"#,
+    Err(AfterRequestInspectionErrors::InvalidResponseContent {
+        expected_content_type: HttpResponseValidateContentType::Json,
+    })
+)]
+#[case::invalid_trailing_tokens(
+    None,
+    r#"{"a": 1} extra"#,
+    Err(AfterRequestInspectionErrors::InvalidResponseContent {
+        expected_content_type: HttpResponseValidateContentType::Json,
+    })
+)]
+fn test_validate_response_content_json(
+    #[case] max_nest_depth: Option<u32>,
+    #[case] body: &str,
+    #[case] expected: Result<(), AfterRequestInspectionErrors>,
+) {
+    let proxy = Proxy {
+        http_response_validate_content: Some(HttpResponseValidateContent::Json { max_nest_depth }),
+        ..Proxy::new()
+    };
+    assert_eq!(validate_response_content(&proxy, body), expected);
+}
+
+#[test]
+fn test_validate_response_content_json_default_and_large_depth_limits() {
+    let default_proxy = Proxy {
+        http_response_validate_content: Some(HttpResponseValidateContent::Json {
+            max_nest_depth: None,
+        }),
+        ..Proxy::new()
+    };
+    let depth_200 = format!("{}0{}", "[".repeat(200), "]".repeat(200));
+    let depth_201 = format!("{}0{}", "[".repeat(201), "]".repeat(201));
+    assert_eq!(validate_response_content(&default_proxy, depth_200), Ok(()));
+    assert_eq!(
+        validate_response_content(&default_proxy, depth_201),
+        Err(AfterRequestInspectionErrors::MaxNestDepthExceeded {
+            max_nest_depth: 200,
+        })
+    );
+
+    let deep_proxy = Proxy {
+        http_response_validate_content: Some(HttpResponseValidateContent::Json {
+            max_nest_depth: Some(300),
+        }),
+        ..Proxy::new()
+    };
+    let depth_300 = format!("{}0{}", "[".repeat(300), "]".repeat(300));
+    let depth_301 = format!("{}0{}", "[".repeat(301), "]".repeat(301));
+    assert_eq!(validate_response_content(&deep_proxy, depth_300), Ok(()));
+    assert_eq!(
+        validate_response_content(&deep_proxy, depth_301),
+        Err(AfterRequestInspectionErrors::MaxNestDepthExceeded {
+            max_nest_depth: 300,
+        })
+    );
+}
+
+#[rstest]
+#[case::valid_without_nodes_limit(None, b"<root><item id=\"1\">a &amp; b</item></root>".as_slice(), Ok(()))]
+#[case::nodes_within_limit(Some(4), b"<root><a/><b/></root>".as_slice(), Ok(()))]
+#[case::nodes_exceeding_limit(
+    Some(3),
+    b"<root><a/><b/></root>".as_slice(),
+    Err(AfterRequestInspectionErrors::MaxNodesExceeded { max_nodes: 3 })
+)]
+#[case::invalid_malformed_xml(
+    None,
+    b"<a></b>".as_slice(),
+    Err(AfterRequestInspectionErrors::InvalidResponseContent {
+        expected_content_type: HttpResponseValidateContentType::Xml,
+    })
+)]
+#[case::invalid_non_utf8_bytes(
+    None,
+    b"\xff\xfe".as_slice(),
+    Err(AfterRequestInspectionErrors::InvalidResponseContent {
+        expected_content_type: HttpResponseValidateContentType::Xml,
+    })
+)]
+fn test_validate_response_content_xml(
+    #[case] max_nodes: Option<u32>,
+    #[case] body: &[u8],
+    #[case] expected: Result<(), AfterRequestInspectionErrors>,
+) {
+    let proxy = Proxy {
+        http_response_validate_content: Some(HttpResponseValidateContent::Xml { max_nodes }),
+        ..Proxy::new()
+    };
+    assert_eq!(validate_response_content(&proxy, body), expected);
+}
+
+#[rstest]
+#[case::unconfigured_allows_any_size(None, 1_000_000, Ok(()))]
+#[case::at_exact_limit_passes(Some(256), 256, Ok(()))]
+#[case::exceeding_limit_rejected(
+    Some(256),
+    257,
+    Err(AfterRequestInspectionErrors::ResponseBodyTooLarge {
+        max_size_bytes: 256,
+        estimated_size_bytes: 257,
+    })
+)]
+fn test_check_is_allowed_estimated_response_body_size(
+    #[case] limit: Option<u64>,
+    #[case] estimated_size: u64,
+    #[case] expected: Result<(), AfterRequestInspectionErrors>,
+) {
+    let proxy = Proxy {
+        http_response_size_limit: limit.map(ByteSize::b),
+        ..Proxy::new()
+    };
+
+    assert_eq!(
+        check_is_allowed_estimated_response_body_size(&proxy, estimated_size),
+        expected
+    );
+}
+
+#[test]
+fn test_inspect_after_request_collects_status_and_size_results() {
+    let proxy = Proxy {
+        http_response_allow_status_codes: Some(vec![200]),
+        http_response_size_limit: Some(ByteSize::b(50)),
+        ..Proxy::new()
+    };
+
+    assert_eq!(inspect_after_request(&proxy, 200, 50), vec![Ok(()), Ok(())]);
+    assert_eq!(
+        inspect_after_request(&proxy, 500, 60),
+        vec![
+            Err(AfterRequestInspectionErrors::NotAllowedResponseCode { code: 500 }),
+            Err(AfterRequestInspectionErrors::ResponseBodyTooLarge {
+                max_size_bytes: 50,
+                estimated_size_bytes: 60,
+            }),
+        ]
+    );
+}
