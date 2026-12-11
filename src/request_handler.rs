@@ -93,7 +93,7 @@ pub async fn on_proxy_request(
     let should_decompress = proxy.http_response_validate_content.is_some();
     let client = reqwest::Client::builder()
         .dns_resolver(PanierReqwestDnsResolver::new(proxy, state.resolver))
-        .redirect(build_reqwest_redirect_policy(proxy))
+        .redirect(build_reqwest_redirect_policy(proxy, &http_method))
         .gzip(should_decompress)
         .brotli(should_decompress)
         .zstd(should_decompress)

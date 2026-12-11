@@ -1,9 +1,13 @@
-use crate::config_file::Proxy;
+use crate::before_request_inspection::{
+    BeforeRequestInspectionErrors, check_is_allowed_http_methods,
+};
+use crate::config_file::{HttpMethods, Proxy};
 use crate::config_host::{ConfigHost, ConfigHostName};
 use hickory_resolver::Resolver;
 use hickory_resolver::lookup_ip::LookupIp;
 use hickory_resolver::net::NetError;
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
+use reqwest::StatusCode;
 use std::collections::HashMap;
 use std::net::IpAddr;
 use thiserror::Error;
@@ -64,6 +68,35 @@ pub async fn check_is_allowed_ip_address(
     }
 
     Ok(())
+}
+
+pub fn check_is_allowed_http_methods_during_redirect(
+    proxy: &Proxy,
+    current_http_method: &HttpMethods,
+    current_status_code: &StatusCode,
+) -> Result<HttpMethods, BeforeRequestInspectionErrors> {
+    let mut changing_to_http_method = current_http_method.clone();
+
+    // 301 or 302 will change to GET when it was POST
+    if (*current_status_code == StatusCode::MOVED_PERMANENTLY
+        || *current_status_code == StatusCode::FOUND)
+        && *current_http_method == HttpMethods::POST
+    {
+        changing_to_http_method = HttpMethods::GET;
+    }
+
+    // 303 and not HEAD will change to GET
+    if *current_status_code == StatusCode::SEE_OTHER
+        && (*current_http_method != HttpMethods::HEAD && *current_http_method != HttpMethods::GET)
+    {
+        changing_to_http_method = HttpMethods::GET;
+    }
+
+    if let Err(e) = check_is_allowed_http_methods(proxy, &changing_to_http_method) {
+        return Err(e);
+    }
+
+    Ok(changing_to_http_method)
 }
 
 fn is_ip_matched_in_config_hosts(
