@@ -94,6 +94,15 @@ async fn spawn_mock_origin() -> u16 {
                         format!("http://allowed.example.test:{port}/json-valid"),
                     )],
                 )
+            })
+            .post(move || async move {
+                (
+                    StatusCode::FOUND,
+                    [(
+                        header::LOCATION,
+                        format!("http://allowed.example.test:{port}/json-valid"),
+                    )],
+                )
             }),
         )
         .route(
@@ -272,7 +281,14 @@ async fn test_proxy_enforces_dns_ip_redirect_and_method_inspections() {
     proxy.http_allow_methods = Some(vec![HttpMethods::GET]);
     proxy.http_max_redirects = 2;
 
-    let panier_port = spawn_panier_server(HashMap::from([("sec".to_string(), proxy)])).await;
+    let mut post_only_proxy = proxy.clone();
+    post_only_proxy.http_allow_methods = Some(vec![HttpMethods::POST]);
+
+    let panier_port = spawn_panier_server(HashMap::from([
+        ("sec".to_string(), proxy),
+        ("post-only".to_string(), post_only_proxy),
+    ]))
+    .await;
     let client = reqwest::Client::new();
 
     // Missing proxy -> 404
@@ -381,6 +397,26 @@ async fn test_proxy_enforces_dns_ip_redirect_and_method_inspections() {
         .await
         .unwrap();
     assert_eq!(redir_loop.status(), StatusCode::BAD_GATEWAY);
+
+    // Redirect rewriting POST -> GET when GET is not allowed -> 403
+    let redir_disallowed_method = client
+        .post(proxy_url(
+            panier_port,
+            "post-only",
+            &format!("http://redirect.example.test:{origin_port}/redirect-ok"),
+        ))
+        .body("payload")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(redir_disallowed_method.status(), StatusCode::FORBIDDEN);
+    let redir_method_json: Value =
+        serde_json::from_slice(&redir_disallowed_method.bytes().await.unwrap()).unwrap();
+    assert_eq!(redir_method_json["error"], true);
+    assert_eq!(
+        redir_method_json["message"],
+        "HTTP method GET is not allowed"
+    );
 }
 
 #[tokio::test]
