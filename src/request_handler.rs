@@ -94,7 +94,7 @@ pub async fn on_proxy_request(
 
     // Resolve configured hostnames once up front so IP checks work synchronously across initial IP literals,
     // DNS resolution, and redirects without TOCTOU.
-    let host_policy = match ResolvedHostPolicy::resolve(
+    let host_policy = match ResolvedHostPolicy::from_config_hosts(
         proxy.allow_hosts.as_deref(),
         proxy.deny_hosts.as_deref(),
         &state.resolver,

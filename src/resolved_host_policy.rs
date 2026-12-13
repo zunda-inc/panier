@@ -63,21 +63,6 @@ pub enum ResolvedConfigHost {
     HostNamePattern(ConfigHostNamePattern),
 }
 
-impl ResolvedConfigHost {
-    pub async fn resolve(
-        config_host: &ConfigHost,
-        resolver: &Resolver<TokioRuntimeProvider>,
-    ) -> Result<Self, ResolvedHostPolicyError> {
-        match config_host {
-            ConfigHost::IpAddress(ip) => Ok(Self::IpAddress(*ip)),
-            ConfigHost::HostName(host_name) => Ok(Self::HostName(
-                ResolvedConfigHostName::resolve(host_name.clone(), resolver).await?,
-            )),
-            ConfigHost::HostNamePattern(pattern) => Ok(Self::HostNamePattern(pattern.clone())),
-        }
-    }
-}
-
 #[derive(Debug, PartialEq, Clone, Default)]
 pub struct ResolvedHostPolicy {
     pub deny_hosts: Option<Vec<ResolvedConfigHost>>,
@@ -85,57 +70,65 @@ pub struct ResolvedHostPolicy {
 }
 
 impl ResolvedHostPolicy {
-    pub async fn resolve(
+    pub async fn from_config_hosts(
         allow_hosts: Option<&[ConfigHost]>,
         deny_hosts: Option<&[ConfigHost]>,
         resolver: &Resolver<TokioRuntimeProvider>,
     ) -> Result<Self, ResolvedHostPolicyError> {
-        let mut cache = HashMap::new();
-
-        let allow_hosts = match allow_hosts {
-            Some(hosts) => Some(Self::resolve_list(hosts, resolver, &mut cache).await?),
-            None => None,
-        };
-
-        let deny_hosts = match deny_hosts {
-            Some(hosts) => Some(Self::resolve_list(hosts, resolver, &mut cache).await?),
-            None => None,
-        };
+        let host_names: Vec<&ConfigHostName> = allow_hosts
+            .into_iter()
+            .flatten()
+            .chain(deny_hosts.into_iter().flatten())
+            .filter_map(|host| match host {
+                ConfigHost::HostName(host_name) => Some(host_name),
+                ConfigHost::IpAddress(_) | ConfigHost::HostNamePattern(_) => None,
+            })
+            .collect();
+        let resolved_ips = resolve_unique_host_names(&host_names, resolver).await?;
 
         Ok(Self {
-            deny_hosts,
-            allow_hosts,
+            allow_hosts: allow_hosts
+                .map(|hosts| build_resolved_config_hosts(hosts, &resolved_ips)),
+            deny_hosts: deny_hosts.map(|hosts| build_resolved_config_hosts(hosts, &resolved_ips)),
         })
     }
+}
 
-    async fn resolve_list(
-        hosts: &[ConfigHost],
-        resolver: &Resolver<TokioRuntimeProvider>,
-        cache: &mut HashMap<String, Vec<IpAddr>>,
-    ) -> Result<Vec<ResolvedConfigHost>, ResolvedHostPolicyError> {
-        let mut resolved = Vec::with_capacity(hosts.len());
-        for host in hosts {
-            let item = match host {
-                ConfigHost::HostName(host_name) => {
-                    let key = host_name.as_str().to_ascii_lowercase();
-                    let ips = if let Some(cached_ips) = cache.get(&key) {
-                        cached_ips.clone()
-                    } else {
-                        let resolved_host =
-                            ResolvedConfigHostName::resolve(host_name.clone(), resolver).await?;
-                        let ips = resolved_host.ip_addresses().to_vec();
-                        cache.insert(key, ips.clone());
-                        ips
-                    };
-                    ResolvedConfigHost::HostName(ResolvedConfigHostName::new(
-                        host_name.clone(),
-                        ips,
-                    ))
-                }
-                other => ResolvedConfigHost::resolve(other, resolver).await?,
-            };
-            resolved.push(item);
+async fn resolve_unique_host_names(
+    host_names: &[&ConfigHostName],
+    resolver: &Resolver<TokioRuntimeProvider>,
+) -> Result<HashMap<String, Vec<IpAddr>>, ResolvedHostPolicyError> {
+    let mut resolved_ips = HashMap::new();
+
+    for &host_name in host_names {
+        let key = host_name.as_str().to_ascii_lowercase();
+        if resolved_ips.contains_key(&key) {
+            continue;
         }
-        Ok(resolved)
+
+        let resolved = ResolvedConfigHostName::resolve(host_name.clone(), resolver).await?;
+        resolved_ips.insert(key, resolved.ip_addresses);
     }
+
+    Ok(resolved_ips)
+}
+
+fn build_resolved_config_hosts(
+    hosts: &[ConfigHost],
+    resolved_ips: &HashMap<String, Vec<IpAddr>>,
+) -> Vec<ResolvedConfigHost> {
+    hosts
+        .iter()
+        .map(|host| match host {
+            ConfigHost::IpAddress(ip) => ResolvedConfigHost::IpAddress(*ip),
+            ConfigHost::HostNamePattern(pattern) => {
+                ResolvedConfigHost::HostNamePattern(pattern.clone())
+            }
+            ConfigHost::HostName(host_name) => {
+                let key = host_name.as_str().to_ascii_lowercase();
+                let ips = resolved_ips.get(&key).cloned().unwrap_or_default();
+                ResolvedConfigHost::HostName(ResolvedConfigHostName::new(host_name.clone(), ips))
+            }
+        })
+        .collect()
 }

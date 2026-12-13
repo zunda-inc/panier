@@ -43,11 +43,11 @@
 
 ### 2.4 設定内のホスト名が 1 つでも名前解決失敗（`NXDomain` 等）すると全通信が `502` になり、CDN 環境でも誤拒否が起きる
 - **該当箇所**:
-  - `src/request_handler.rs` (`on_proxy_request`) → `src/resolved_host_policy.rs` (`ResolvedHostPolicy::resolve` → `ResolvedConfigHostName::resolve`)
+  - `src/request_handler.rs` (`on_proxy_request`) → `src/resolved_host_policy.rs` (`ResolvedHostPolicy::from_config_hosts` → `ResolvedConfigHostName::resolve`)
   - `src/request_handler.rs` (`on_proxy_request`) → `src/reqwest_dns_resolver.rs` (`PanierReqwestDnsResolver::resolve`) → `src/during_request_inspection.rs` (`check_is_allowed_ip_address_and_host` → `is_ip_matched_in_config_hosts`)
 - **問題の詳細**:
   1. **単一障害点**: リクエストのたびに `allow_hosts` と `deny_hosts` 内の全 `HostName` を直列に DNS 解決し、`?` で即エラー返却している。たとえば `deny_hosts` に入れた古いドメインが 1 つ失効して `NXDomain` になっただけで、無関係な許可ホストへの全リクエストが `502 Bad Gateway` で停止する。
-  2. **CDN / ラウンドロビン DNS での自己不一致**: `ResolvedHostPolicy::resolve` で設定ホストを解決した直後に、`PanierReqwestDnsResolver::resolve` 内で対象ホストを**もう一度** `lookup_ip` している。TTL が短い CDN / ALB 等で 1 回目と 2 回目で異なる IP サブセットが返ると、`allow_hosts: ["api.example.com"]` で `api.example.com` 自身にアクセスしているにもかかわらず `403 IPAddressNotAllowed` になる。また IPv4 CIDR のみを `allow_hosts` に書いた場合、デュアルスタックドメインが `AAAA` レコードも返すと全 IP 一致条件により `403` になる。
+  2. **CDN / ラウンドロビン DNS での自己不一致**: `ResolvedHostPolicy::from_config_hosts` で設定ホストを解決した直後に、`PanierReqwestDnsResolver::resolve` 内で対象ホストを**もう一度** `lookup_ip` している。TTL が短い CDN / ALB 等で 1 回目と 2 回目で異なる IP サブセットが返ると、`allow_hosts: ["api.example.com"]` で `api.example.com` 自身にアクセスしているにもかかわらず `403 IPAddressNotAllowed` になる。また IPv4 CIDR のみを `allow_hosts` に書いた場合、デュアルスタックドメインが `AAAA` レコードも返すと全 IP 一致条件により `403` になる。
 
 ---
 
@@ -69,7 +69,7 @@
 
 ### 3.3 クライアントへのエラーレスポンスによる内部情報漏洩（内部 DNS オラクル）
 - **該当箇所**:
-  - `src/request_handler.rs` (`on_proxy_request`) → `src/resolved_host_policy.rs` (`ResolvedHostPolicy::resolve`) / `src/during_request_inspection.rs` (`check_is_allowed_ip_address_and_host` / `check_is_allowed_url_ip_literal`)
+  - `src/request_handler.rs` (`on_proxy_request`) → `src/resolved_host_policy.rs` (`ResolvedHostPolicy::from_config_hosts`) / `src/during_request_inspection.rs` (`check_is_allowed_ip_address_and_host` / `check_is_allowed_url_ip_literal`)
   - `src/request_handler.rs` (`on_proxy_request`) → `src/inspection_http_errors.rs` (`map_resolved_host_policy_error` / `map_during_request_inspection_error` / `map_upstream_reqwest_error`)
 - **問題の詳細**:
   - `IPAddressNotAllowed` が解決後の内部 IP アドレス（`"IP address 10.0.0.5 is not allowed"`）をそのままレスポンス JSON に含めるため、内部ホスト名の IP を特定するオラクルとして悪用できる。

@@ -160,7 +160,7 @@ async fn test_check_is_allowed_ip_address_and_host(
 ) {
     let proxy = build_proxy_with_hosts(allow_hosts, deny_hosts);
     let resolver = build_offline_resolver(DEFAULT_HOSTS_CONF);
-    let host_policy = ResolvedHostPolicy::resolve(
+    let host_policy = ResolvedHostPolicy::from_config_hosts(
         proxy.allow_hosts.as_deref(),
         proxy.deny_hosts.as_deref(),
         &resolver,
@@ -246,7 +246,7 @@ async fn test_check_is_allowed_url_ip_literal(
 ) {
     let proxy = build_proxy_with_hosts(allow_hosts, deny_hosts);
     let resolver = build_offline_resolver(DEFAULT_HOSTS_CONF);
-    let host_policy = ResolvedHostPolicy::resolve(
+    let host_policy = ResolvedHostPolicy::from_config_hosts(
         proxy.allow_hosts.as_deref(),
         proxy.deny_hosts.as_deref(),
         &resolver,

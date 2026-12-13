@@ -427,7 +427,7 @@ async fn test_redirect_policy_blocks_ip_literal_redirect_matching_denied_hostnam
     let proxy = build_proxy_with_hosts(None, Some(vec!["internal.example.test"]));
     let resolver = build_offline_resolver("10.0.0.5 internal.example.test\n");
     let host_policy = Arc::new(
-        ResolvedHostPolicy::resolve(
+        ResolvedHostPolicy::from_config_hosts(
             proxy.allow_hosts.as_deref(),
             proxy.deny_hosts.as_deref(),
             &resolver,

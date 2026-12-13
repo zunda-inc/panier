@@ -46,14 +46,29 @@ fn test_resolved_config_host_name_matches_canonical_ip_addresses() {
 }
 
 #[tokio::test]
-async fn test_resolve_resolves_hostnames_and_preserves_cidr_and_patterns() {
+async fn test_resolved_config_host_name_resolve() {
+    let host = ConfigHostName::new("allowed.example.com").unwrap();
+    let resolver = build_offline_resolver(DEFAULT_HOSTS_CONF);
+
+    let resolved = ResolvedConfigHostName::resolve(host.clone(), &resolver)
+        .await
+        .unwrap();
+    assert_eq!(resolved.host(), &host);
+    assert_eq!(
+        resolved.ip_addresses(),
+        &[IpAddr::from_str("203.0.113.10").unwrap()]
+    );
+}
+
+#[tokio::test]
+async fn test_from_config_hosts_resolves_hostnames_and_preserves_cidr_and_patterns() {
     let proxy = build_proxy_with_hosts(
         Some(vec!["allowed.example.com", "*.trusted.example.com"]),
         Some(vec!["denied.example.com", "10.0.0.0/8"]),
     );
     let resolver = build_offline_resolver(DEFAULT_HOSTS_CONF);
 
-    let policy = ResolvedHostPolicy::resolve(
+    let policy = ResolvedHostPolicy::from_config_hosts(
         proxy.allow_hosts.as_deref(),
         proxy.deny_hosts.as_deref(),
         &resolver,
@@ -103,7 +118,7 @@ async fn test_resolve_resolves_hostnames_and_preserves_cidr_and_patterns() {
     "missing-deny.example.com"
 )]
 #[tokio::test]
-async fn test_resolve_returns_failed_to_lookup_host(
+async fn test_from_config_hosts_returns_failed_to_lookup_host(
     #[case] allow_hosts: Option<Vec<&str>>,
     #[case] deny_hosts: Option<Vec<&str>>,
     #[case] expected_host: &str,
@@ -111,7 +126,7 @@ async fn test_resolve_returns_failed_to_lookup_host(
     let proxy = build_proxy_with_hosts(allow_hosts, deny_hosts);
     let resolver = build_offline_resolver(DEFAULT_HOSTS_CONF);
 
-    let err = ResolvedHostPolicy::resolve(
+    let err = ResolvedHostPolicy::from_config_hosts(
         proxy.allow_hosts.as_deref(),
         proxy.deny_hosts.as_deref(),
         &resolver,
@@ -132,7 +147,7 @@ async fn test_resolve_returns_failed_to_lookup_host(
 }
 
 #[tokio::test]
-async fn test_resolve_deduplicates_case_insensitive_hostnames() {
+async fn test_from_config_hosts_deduplicates_case_insensitive_hostnames() {
     let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let dns_addr = socket.local_addr().unwrap();
     let query_counts: Arc<Mutex<HashMap<String, usize>>> = Arc::new(Mutex::new(HashMap::new()));
@@ -185,7 +200,7 @@ async fn test_resolve_deduplicates_case_insensitive_hostnames() {
         Some(vec!["Shared.EXAMPLE.test"]),
         Some(vec!["shared.example.test"]),
     );
-    let policy = ResolvedHostPolicy::resolve(
+    let policy = ResolvedHostPolicy::from_config_hosts(
         proxy.allow_hosts.as_deref(),
         proxy.deny_hosts.as_deref(),
         &resolver,
