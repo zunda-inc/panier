@@ -1,6 +1,5 @@
 use crate::config_file::{HttpResponseValidateContent, HttpResponseValidateContentType, Proxy};
 use crate::json_depth_visitor::JsonDepthVisitor;
-use axum::http::{HeaderMap, header};
 use jiter::JsonErrorType;
 use jiter::serde::JiterDeserializer;
 use roxmltree::ParsingOptions;
@@ -80,40 +79,6 @@ pub fn inspect_after_request(
         check_is_allowed_response_code(proxy, response_code),
         check_is_allowed_estimated_response_body_size(proxy, estimated_body_size_bytes),
     ]
-}
-
-pub fn validate_response_content_type(
-    proxy: &Proxy,
-    headers: &HeaderMap,
-) -> Result<(), AfterRequestInspectionErrors> {
-    let Some(validate_config) = &proxy.http_response_validate_content else {
-        return Ok(());
-    };
-    let (expected_content_type, subtype) = match validate_config {
-        HttpResponseValidateContent::Json { .. } => {
-            (HttpResponseValidateContentType::Json, mime::JSON)
-        }
-        HttpResponseValidateContent::Xml { .. } => {
-            (HttpResponseValidateContentType::Xml, mime::XML)
-        }
-    };
-
-    let mut values = headers.get_all(header::CONTENT_TYPE).iter();
-    let is_valid = values
-        .next()
-        .filter(|_| values.next().is_none())
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse::<mime::Mime>().ok())
-        .is_some_and(|m| {
-            (matches!(m.type_(), mime::APPLICATION | mime::TEXT) && m.subtype() == subtype)
-                || m.suffix() == Some(subtype)
-        });
-
-    is_valid
-        .then_some(())
-        .ok_or(AfterRequestInspectionErrors::InvalidResponseContent {
-            expected_content_type,
-        })
 }
 
 pub fn validate_response_content(

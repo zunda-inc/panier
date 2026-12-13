@@ -99,7 +99,7 @@ impl Proxy {
     }
 }
 
-/// Content validation rules for a `2xx` HTTP response body (including `Content-Type` verification).
+/// Content validation rules for a `2xx` HTTP response body (validates body payload only, independent of `Content-Type`).
 #[derive(Clone, Deserialize, Debug, PartialEq)]
 #[serde(tag = "content_type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum HttpResponseValidateContent {

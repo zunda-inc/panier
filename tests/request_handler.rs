@@ -2,7 +2,6 @@ mod common;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::routing::{get, post};
 use bytesize::ByteSize;
@@ -11,7 +10,6 @@ use panier::config_file::{HttpMethods, HttpResponseValidateContent, PanierConfig
 use panier::server::{AppState, build_router};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
@@ -29,67 +27,63 @@ fn chunked_reqwest_body(data: &'static [u8]) -> reqwest::Body {
     reqwest::Body::wrap_stream(Body::from(Bytes::from_static(data)).into_data_stream())
 }
 
-async fn echo_handler(
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> impl axum::response::IntoResponse {
-    let forwarded = headers
-        .get("x-pass")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_string();
-    let host = headers
-        .get(header::HOST)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_string();
-    let content_length = headers
-        .get(header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("<none>")
-        .to_string();
-    let transfer_encoding = headers
-        .get(header::TRANSFER_ENCODING)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("<none>")
-        .to_string();
-    let proxy_auth_present = headers.contains_key(header::PROXY_AUTHORIZATION);
-    let custom_hop_present = headers.contains_key("x-custom-hop");
-    let dropped_present = headers.contains_key("x-drop");
-    (
-        StatusCode::OK,
-        [
-            ("x-upstream-keep", "kept".to_string()),
-            ("x-upstream-drop", "dropped".to_string()),
-            ("x-received-pass", forwarded),
-            ("x-received-host", host),
-            ("x-received-content-length", content_length),
-            ("x-received-transfer-encoding", transfer_encoding),
-            (
-                "x-received-proxy-auth",
-                (if proxy_auth_present { "yes" } else { "no" }).to_string(),
-            ),
-            (
-                "x-received-custom-hop",
-                (if custom_hop_present { "yes" } else { "no" }).to_string(),
-            ),
-            ("x-upstream-peer-port", peer.port().to_string()),
-            (
-                "x-received-drop",
-                (if dropped_present { "yes" } else { "no" }).to_string(),
-            ),
-        ],
-        body,
-    )
-}
-
 async fn spawn_mock_origin() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
 
     let app = Router::new()
-        .route("/echo", post(echo_handler))
+        .route(
+            "/echo",
+            post(|headers: HeaderMap, body: Bytes| async move {
+                let forwarded = headers
+                    .get("x-pass")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_string();
+                let host = headers
+                    .get(header::HOST)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_string();
+                let content_length = headers
+                    .get(header::CONTENT_LENGTH)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("<none>")
+                    .to_string();
+                let transfer_encoding = headers
+                    .get(header::TRANSFER_ENCODING)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("<none>")
+                    .to_string();
+                let proxy_auth_present = headers.contains_key(header::PROXY_AUTHORIZATION);
+                let custom_hop_present = headers.contains_key("x-custom-hop");
+                let dropped_present = headers.contains_key("x-drop");
+                (
+                    StatusCode::OK,
+                    [
+                        ("x-upstream-keep", "kept".to_string()),
+                        ("x-upstream-drop", "dropped".to_string()),
+                        ("x-received-pass", forwarded),
+                        ("x-received-host", host),
+                        ("x-received-content-length", content_length),
+                        ("x-received-transfer-encoding", transfer_encoding),
+                        (
+                            "x-received-proxy-auth",
+                            (if proxy_auth_present { "yes" } else { "no" }).to_string(),
+                        ),
+                        (
+                            "x-received-custom-hop",
+                            (if custom_hop_present { "yes" } else { "no" }).to_string(),
+                        ),
+                        (
+                            "x-received-drop",
+                            (if dropped_present { "yes" } else { "no" }).to_string(),
+                        ),
+                    ],
+                    body,
+                )
+            }),
+        )
         .route(
             "/forbidden-status",
             get(|| async { (StatusCode::IM_A_TEAPOT, "nope") }),
@@ -102,65 +96,19 @@ async fn spawn_mock_origin() -> u16 {
             "/large-chunked",
             get(|| async { chunked_axum_body(b"0123456789ABCDEF") }),
         )
-        .route(
-            "/json-valid",
-            get(|| async {
-                (
-                    StatusCode::OK,
-                    [(header::CONTENT_TYPE, "application/json")],
-                    r#"{"ok": [1, 2]}"#,
-                )
-            }),
-        )
+        .route("/json-valid", get(|| async { r#"{"ok": [1, 2]}"# }))
         .route(
             "/json-chunked-valid",
-            get(|| async {
-                (
-                    StatusCode::OK,
-                    [(header::CONTENT_TYPE, "application/json")],
-                    chunked_axum_body(br#"{"ok": [1, 2]}"#),
-                )
-            }),
+            get(|| async { chunked_axum_body(br#"{"ok": [1, 2]}"#) }),
         )
-        .route(
-            "/json-invalid",
-            get(|| async {
-                (
-                    StatusCode::OK,
-                    [(header::CONTENT_TYPE, "application/json")],
-                    r#"{"ok": bad}"#,
-                )
-            }),
-        )
+        .route("/json-invalid", get(|| async { r#"{"ok": bad}"# }))
         .route(
             "/json-chunked-large",
-            get(|| async {
-                (
-                    StatusCode::OK,
-                    [(header::CONTENT_TYPE, "application/json")],
-                    chunked_axum_body(br#"{"payload": "0123456789ABCDEF"}"#),
-                )
-            }),
-        )
-        .route(
-            "/json-as-html",
-            get(|| async {
-                (
-                    StatusCode::OK,
-                    [(header::CONTENT_TYPE, "text/html")],
-                    r#""<script>alert(1)</script>""#,
-                )
-            }),
+            get(|| async { chunked_axum_body(br#"{"payload": "0123456789ABCDEF"}"#) }),
         )
         .route(
             "/upstream-not-found-text",
-            get(|| async {
-                (
-                    StatusCode::NOT_FOUND,
-                    [(header::CONTENT_TYPE, "text/plain")],
-                    "resource not found",
-                )
-            }),
+            get(|| async { (StatusCode::NOT_FOUND, "resource not found") }),
         )
         .route(
             "/reset-content",
@@ -178,10 +126,7 @@ async fn spawn_mock_origin() -> u16 {
                 payload.extend_from_slice(&[17, 0, 0, 32, 93, 82, 130, 169, 49]);
                 (
                     StatusCode::OK,
-                    [
-                        (header::CONTENT_TYPE, "application/json"),
-                        (header::CONTENT_ENCODING, "zstd"),
-                    ],
+                    [(header::CONTENT_ENCODING, "zstd")],
                     Bytes::from(payload),
                 )
             }),
@@ -277,22 +222,14 @@ async fn spawn_mock_origin() -> u16 {
                 ];
                 (
                     StatusCode::OK,
-                    [
-                        (header::CONTENT_TYPE, "application/json"),
-                        (header::CONTENT_ENCODING, "gzip"),
-                    ],
+                    [(header::CONTENT_ENCODING, "gzip")],
                     Bytes::from_static(GZIP_JSON),
                 )
             }),
         );
 
     tokio::spawn(async move {
-        axum::serve(
-            listener,
-            app.into_make_service_with_connect_info::<SocketAddr>(),
-        )
-        .await
-        .unwrap();
+        axum::serve(listener, app).await.unwrap();
     });
 
     port
@@ -917,8 +854,7 @@ async fn test_proxy_filters_url_userinfo_according_to_authorization_header_polic
 }
 
 #[tokio::test]
-async fn test_proxy_strips_hop_by_hop_preserves_content_length_and_reuses_client_pool_per_profile()
-{
+async fn test_proxy_strips_hop_by_hop_and_preserves_content_length() {
     let origin_port = spawn_mock_origin().await;
 
     let mut pass_headers_proxy =
@@ -931,17 +867,12 @@ async fn test_proxy_strips_hop_by_hop_preserves_content_length_and_reuses_client
     ]);
     pass_headers_proxy.http_request_size_limit = Some(ByteSize::b(64));
 
-    let other_proxy = pass_headers_proxy.clone();
-
-    let panier_port = spawn_panier_server(HashMap::from([
-        ("api".to_string(), pass_headers_proxy),
-        ("other".to_string(), other_proxy),
-    ]))
-    .await;
+    let panier_port =
+        spawn_panier_server(HashMap::from([("api".to_string(), pass_headers_proxy)])).await;
     let client = reqwest::Client::new();
     let target = format!("http://allowed.example.test:{origin_port}/echo");
 
-    let resp1 = client
+    let resp = client
         .post(proxy_url(panier_port, "api", &target))
         .header("accept", "application/json")
         .header("content-type", "text/plain")
@@ -952,50 +883,16 @@ async fn test_proxy_strips_hop_by_hop_preserves_content_length_and_reuses_client
         .send()
         .await
         .unwrap();
-    assert_eq!(resp1.status(), StatusCode::OK);
-    assert_eq!(resp1.headers()["x-received-content-length"], "13");
-    assert_eq!(resp1.headers()["x-received-transfer-encoding"], "<none>");
-    assert_eq!(resp1.headers()["x-received-proxy-auth"], "no");
-    assert_eq!(resp1.headers()["x-received-custom-hop"], "no");
-    let peer_port_1 = resp1.headers()["x-upstream-peer-port"]
-        .to_str()
-        .unwrap()
-        .to_string();
-    assert_eq!(resp1.bytes().await.unwrap().as_ref(), b"fixed-13-byte");
-
-    // Second request to the same profile reuses the pooled Keep-Alive TCP connection.
-    let resp2 = client
-        .post(proxy_url(panier_port, "api", &target))
-        .body("fixed-13-byte")
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(resp2.status(), StatusCode::OK);
-    let peer_port_2 = resp2.headers()["x-upstream-peer-port"]
-        .to_str()
-        .unwrap()
-        .to_string();
-    let _ = resp2.bytes().await.unwrap();
-    assert_eq!(peer_port_1, peer_port_2);
-
-    // Separate proxy profile uses an isolated connection pool.
-    let resp_other = client
-        .post(proxy_url(panier_port, "other", &target))
-        .body("fixed-13-byte")
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(resp_other.status(), StatusCode::OK);
-    let peer_port_other = resp_other.headers()["x-upstream-peer-port"]
-        .to_str()
-        .unwrap()
-        .to_string();
-    let _ = resp_other.bytes().await.unwrap();
-    assert_ne!(peer_port_1, peer_port_other);
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["x-received-content-length"], "13");
+    assert_eq!(resp.headers()["x-received-transfer-encoding"], "<none>");
+    assert_eq!(resp.headers()["x-received-proxy-auth"], "no");
+    assert_eq!(resp.headers()["x-received-custom-hop"], "no");
+    assert_eq!(resp.bytes().await.unwrap().as_ref(), b"fixed-13-byte");
 }
 
 #[tokio::test]
-async fn test_proxy_validates_content_type_blocks_decompression_bomb_and_preserves_non_2xx() {
+async fn test_proxy_blocks_decompression_bomb_and_preserves_non_2xx_and_reset_content() {
     let origin_port = spawn_mock_origin().await;
 
     let unbounded_json_proxy = Proxy {
@@ -1009,19 +906,7 @@ async fn test_proxy_validates_content_type_blocks_decompression_bomb_and_preserv
         spawn_panier_server(HashMap::from([("json".to_string(), unbounded_json_proxy)])).await;
     let client = reqwest::Client::new();
 
-    // 1. Valid JSON string served as `Content-Type: text/html` -> 502 Bad Gateway
-    let html_resp = client
-        .get(proxy_url(
-            panier_port,
-            "json",
-            &format!("http://allowed.example.test:{origin_port}/json-as-html"),
-        ))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(html_resp.status(), StatusCode::BAD_GATEWAY);
-
-    // 2. Decompression bomb (>10 MiB expanded zstd) when `http_response_size_limit` is `None` -> 502 Bad Gateway
+    // 1. Decompression bomb (>10 MiB expanded zstd) when `http_response_size_limit` is `None` -> 502 Bad Gateway
     let bomb_resp = client
         .get(proxy_url(
             panier_port,
@@ -1041,7 +926,7 @@ async fn test_proxy_validates_content_type_blocks_decompression_bomb_and_preserv
         "unexpected bomb message: {bomb_json}"
     );
 
-    // 3. Upstream 404 plain-text error response is preserved (not crushed into 502)
+    // 2. Upstream 404 plain-text error response is preserved (not crushed into 502)
     let not_found_resp = client
         .get(proxy_url(
             panier_port,
@@ -1054,7 +939,7 @@ async fn test_proxy_validates_content_type_blocks_decompression_bomb_and_preserv
     assert_eq!(not_found_resp.status(), StatusCode::NOT_FOUND);
     assert_eq!(not_found_resp.text().await.unwrap(), "resource not found");
 
-    // 4. Upstream 205 Reset Content is preserved without JSON parsing failure
+    // 3. Upstream 205 Reset Content is preserved without JSON parsing failure
     let reset_resp = client
         .get(proxy_url(
             panier_port,

@@ -1,9 +1,10 @@
-use crate::config_host::{ConfigHost, ConfigHostName, ConfigHostNamePattern, ConfigIpAddress};
-use futures_util::future::try_join_all;
+use crate::config_host::{
+    ConfigHost, ConfigHostName, ConfigHostNamePattern, ConfigIpAddress,
+};
 use hickory_resolver::Resolver;
 use hickory_resolver::net::NetError;
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::net::IpAddr;
 use thiserror::Error;
 
@@ -86,7 +87,8 @@ impl ResolvedHostPolicy {
         let resolved_ips = resolve_unique_host_names(&host_names, resolver).await?;
 
         Ok(Self {
-            allow_hosts: allow_hosts.map(|hosts| build_resolved_config_hosts(hosts, &resolved_ips)),
+            allow_hosts: allow_hosts
+                .map(|hosts| build_resolved_config_hosts(hosts, &resolved_ips)),
             deny_hosts: deny_hosts.map(|hosts| build_resolved_config_hosts(hosts, &resolved_ips)),
         })
     }
@@ -100,8 +102,7 @@ impl ResolvedHostPolicy {
             .chain(self.deny_hosts.iter().flatten())
             .find_map(|host| match host {
                 ResolvedConfigHost::HostName(resolved_host)
-                    if resolved_host.host().is_host_matches(hostname)
-                        && !resolved_host.ip_addresses().is_empty() =>
+                    if resolved_host.host().is_host_matches(hostname) =>
                 {
                     Some(resolved_host.ip_addresses())
                 }
@@ -114,28 +115,19 @@ async fn resolve_unique_host_names(
     host_names: &[&ConfigHostName],
     resolver: &Resolver<TokioRuntimeProvider>,
 ) -> Result<HashMap<String, Vec<IpAddr>>, ResolvedHostPolicyError> {
-    let mut seen = HashSet::new();
-    let unique = host_names
-        .iter()
-        .copied()
-        .filter(|h| seen.insert(h.as_str().to_ascii_lowercase()));
+    let mut resolved_ips = HashMap::new();
 
-    // Trade-off: Authoritative empty answers (NXDomain/NODATA) yield an empty IP set to avoid a single point of failure,
-    // while resolver/transport failures still fail closed.
-    try_join_all(unique.map(|host_name| async move {
+    for &host_name in host_names {
         let key = host_name.as_str().to_ascii_lowercase();
-        match ResolvedConfigHostName::resolve(host_name.clone(), resolver).await {
-            Ok(resolved) => Ok((key, resolved.ip_addresses)),
-            Err(ResolvedHostPolicyError::FailedToLookupHost { inner_error, .. })
-                if inner_error.is_no_records_found() =>
-            {
-                Ok((key, Vec::new()))
-            }
-            Err(err) => Err(err),
+        if resolved_ips.contains_key(&key) {
+            continue;
         }
-    }))
-    .await
-    .map(|entries| entries.into_iter().collect())
+
+        let resolved = ResolvedConfigHostName::resolve(host_name.clone(), resolver).await?;
+        resolved_ips.insert(key, resolved.ip_addresses);
+    }
+
+    Ok(resolved_ips)
 }
 
 fn build_resolved_config_hosts(

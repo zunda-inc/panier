@@ -1,6 +1,5 @@
 use crate::after_request_inspection::{
     AfterRequestInspectionErrors, inspect_after_request, validate_response_content,
-    validate_response_content_type,
 };
 use crate::before_request_inspection::inspect_before_request;
 use crate::config_file::HttpMethods;
@@ -19,10 +18,10 @@ use crate::inspection_http_errors::{
 use crate::reqwest_dns_resolver::PanierReqwestDnsResolver;
 use crate::reqwest_redirect_policy::build_reqwest_redirect_policy;
 use crate::resolved_host_policy::ResolvedHostPolicy;
-use crate::server::{AppState, ProxyClients, REQUEST_POLICY};
+use crate::server::AppState;
 use axum::body::{Body, HttpBody};
 use axum::extract::rejection::QueryRejection;
-use axum::extract::{Extension, Path, Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, debug_handler};
@@ -30,6 +29,7 @@ use axum_valid::{Validated, ValidifyRejection};
 use http_body_util::{BodyDataStream, BodyExt, LengthLimitError, Limited};
 use serde::Deserialize;
 use std::sync::Arc;
+use std::time::Duration;
 use url::Url;
 use validify::Validate;
 
@@ -48,7 +48,6 @@ pub struct ProxyRequestQuery {
 #[debug_handler]
 pub async fn on_proxy_request(
     State(state): State<AppState>,
-    Extension(clients): Extension<ProxyClients>,
     method: Method,
     Path(proxy_name): Path<String>,
     query_params: Result<Validated<Query<ProxyRequestQuery>>, ValidifyRejection<QueryRejection>>,
@@ -129,7 +128,28 @@ pub async fn on_proxy_request(
     }
 
     // start request
-    let client = &clients[&proxy_name];
+    // Trade-off: Build a fresh client per request instead of pooling across requests,
+    // keeping direct per-request DNS/redirect policy wiring and fresh IP verification.
+    let should_decompress = proxy.http_response_validate_content.is_some();
+    let client = reqwest::Client::builder()
+        .dns_resolver(PanierReqwestDnsResolver::new(
+            host_policy.clone(),
+            state.resolver,
+        ))
+        .redirect(build_reqwest_redirect_policy(
+            proxy,
+            host_policy,
+            &http_method,
+        ))
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(60))
+        .gzip(should_decompress)
+        .brotli(should_decompress)
+        .zstd(should_decompress)
+        .deflate(should_decompress)
+        .build()
+        .unwrap();
 
     let upstream_req_body = if body.is_end_stream() {
         reqwest::Body::default()
@@ -152,19 +172,11 @@ pub async fn on_proxy_request(
         }
     };
 
-    let request_policy = (
-        PanierReqwestDnsResolver::new(host_policy.clone(), state.resolver),
-        build_reqwest_redirect_policy(proxy, host_policy, &http_method),
-    );
-    let upstream_resp = match REQUEST_POLICY
-        .scope(
-            request_policy,
-            client
-                .request(method, filtered_url)
-                .headers(filtered_headers)
-                .body(upstream_req_body)
-                .send(),
-        )
+    let upstream_resp = match client
+        .request(method, filtered_url)
+        .headers(filtered_headers)
+        .body(upstream_req_body)
+        .send()
         .await
     {
         Ok(resp) => resp,
@@ -201,10 +213,6 @@ pub async fn on_proxy_request(
         && parts.status.is_success()
         && !has_no_message_body
     {
-        if let Err(err) = validate_response_content_type(proxy, &parts.headers) {
-            return map_after_request_inspection_error(&err);
-        }
-
         let max_size_bytes = proxy
             .http_response_size_limit
             .map_or(DEFAULT_VALIDATE_CONTENT_MAX_SIZE_BYTES, |limit| {

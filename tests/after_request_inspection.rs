@@ -1,9 +1,7 @@
-use axum::http::{HeaderMap, HeaderValue, header};
 use bytesize::ByteSize;
 use panier::after_request_inspection::{
     AfterRequestInspectionErrors, check_is_allowed_estimated_response_body_size,
     check_is_allowed_response_code, inspect_after_request, validate_response_content,
-    validate_response_content_type,
 };
 use panier::config_file::{HttpResponseValidateContent, HttpResponseValidateContentType, Proxy};
 use rstest::rstest;
@@ -188,71 +186,6 @@ fn test_validate_response_content_xml(
         ..Proxy::new()
     };
     assert_eq!(validate_response_content(&proxy, body), expected);
-}
-
-#[rstest]
-#[case::json_standard(
-    HttpResponseValidateContent::Json { max_nest_depth: None },
-    vec!["application/json; charset=utf-8"],
-    Ok(())
-)]
-#[case::json_problem_suffix(
-    HttpResponseValidateContent::Json { max_nest_depth: None },
-    vec!["application/problem+json"],
-    Ok(())
-)]
-#[case::json_rejects_text_html(
-    HttpResponseValidateContent::Json { max_nest_depth: None },
-    vec!["text/html"],
-    Err(AfterRequestInspectionErrors::InvalidResponseContent {
-        expected_content_type: HttpResponseValidateContentType::Json,
-    })
-)]
-#[case::json_rejects_missing_content_type(
-    HttpResponseValidateContent::Json { max_nest_depth: None },
-    vec![],
-    Err(AfterRequestInspectionErrors::InvalidResponseContent {
-        expected_content_type: HttpResponseValidateContentType::Json,
-    })
-)]
-#[case::json_rejects_duplicate_content_types(
-    HttpResponseValidateContent::Json { max_nest_depth: None },
-    vec!["application/json", "text/html"],
-    Err(AfterRequestInspectionErrors::InvalidResponseContent {
-        expected_content_type: HttpResponseValidateContentType::Json,
-    })
-)]
-#[case::xml_standard_and_rss_suffix(
-    HttpResponseValidateContent::Xml { max_nodes: None },
-    vec!["application/rss+xml; charset=utf-8"],
-    Ok(())
-)]
-#[case::xml_text_xml(
-    HttpResponseValidateContent::Xml { max_nodes: None },
-    vec!["text/xml"],
-    Ok(())
-)]
-#[case::xml_rejects_text_html(
-    HttpResponseValidateContent::Xml { max_nodes: None },
-    vec!["text/html"],
-    Err(AfterRequestInspectionErrors::InvalidResponseContent {
-        expected_content_type: HttpResponseValidateContentType::Xml,
-    })
-)]
-fn test_validate_response_content_type(
-    #[case] config: HttpResponseValidateContent,
-    #[case] content_types: Vec<&str>,
-    #[case] expected: Result<(), AfterRequestInspectionErrors>,
-) {
-    let proxy = Proxy {
-        http_response_validate_content: Some(config),
-        ..Proxy::new()
-    };
-    let mut headers = HeaderMap::new();
-    for ct in content_types {
-        headers.append(header::CONTENT_TYPE, HeaderValue::from_str(ct).unwrap());
-    }
-    assert_eq!(validate_response_content_type(&proxy, &headers), expected);
 }
 
 #[rstest]

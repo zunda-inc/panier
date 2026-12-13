@@ -1,38 +1,13 @@
-use crate::config_file::{PanierConfig, Proxy};
+use crate::config_file::PanierConfig;
 use crate::dns::build_hickory_resolver;
 use crate::http_errors::PanierHttpJsonError;
 use crate::request_handler::on_proxy_request;
-use crate::reqwest_dns_resolver::PanierReqwestDnsResolver;
 use axum::http::StatusCode;
 use axum::routing::{any, get};
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use hickory_resolver::Resolver;
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
-use reqwest::dns::{Name, Resolve, Resolving};
-use reqwest::redirect::Policy;
-use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
-
-pub(crate) type ProxyClients = Arc<HashMap<String, reqwest::Client>>;
-
-tokio::task_local! {
-    pub(crate) static REQUEST_POLICY: (PanierReqwestDnsResolver, Policy);
-}
-
-struct TaskLocalDnsResolver;
-
-impl Resolve for TaskLocalDnsResolver {
-    fn resolve(&self, name: Name) -> Resolving {
-        // Invoked synchronously on the request task before hyper spawns any background pool work.
-        match REQUEST_POLICY.try_with(|(dns, _)| dns.resolve(name)) {
-            Ok(fut) => fut,
-            Err(_) => {
-                Box::pin(async { Err(std::io::Error::other("missing request policy").into()) })
-            }
-        }
-    }
-}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -40,42 +15,11 @@ pub struct AppState {
     pub resolver: Arc<Resolver<TokioRuntimeProvider>>,
 }
 
-fn build_proxy_client(proxy: &Proxy) -> reqwest::Client {
-    let should_decompress = proxy.http_response_validate_content.is_some();
-    reqwest::Client::builder()
-        .dns_resolver(TaskLocalDnsResolver)
-        .redirect(Policy::custom(|attempt| {
-            let mut attempt = Some(attempt);
-            REQUEST_POLICY
-                .try_with(|(_, policy)| policy.redirect(attempt.take().unwrap()))
-                .unwrap_or_else(|_| attempt.unwrap().error("missing request policy"))
-        }))
-        .connect_timeout(Duration::from_secs(10))
-        .read_timeout(Duration::from_secs(30))
-        .timeout(Duration::from_secs(60))
-        .gzip(should_decompress)
-        .brotli(should_decompress)
-        .zstd(should_decompress)
-        .deflate(should_decompress)
-        .build()
-        .expect("failed to build upstream HTTP client")
-}
-
 pub fn build_router(state: AppState) -> Router {
-    let clients: ProxyClients = Arc::new(
-        state
-            .config
-            .proxies
-            .iter()
-            .map(|(name, proxy)| (name.clone(), build_proxy_client(proxy)))
-            .collect(),
-    );
-
     Router::new()
         .route("/proxy/{proxy_name}", any(on_proxy_request))
         .route("/health", get(health))
         .fallback(any(any_not_found))
-        .layer(Extension(clients))
         .with_state(state)
 }
 
@@ -88,24 +32,9 @@ pub async fn start_server(config: &PanierConfig) -> Result<(), Box<dyn std::erro
 
     let listener = tokio::net::TcpListener::bind(config.listen.to_str()).await?;
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    axum::serve(listener, app).await?;
 
     Ok(())
-}
-
-async fn shutdown_signal() {
-    #[cfg(unix)]
-    let mut sigterm =
-        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
-    #[cfg(unix)]
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => {}
-        _ = sigterm.recv() => {}
-    }
-    #[cfg(not(unix))]
-    let _ = tokio::signal::ctrl_c().await;
 }
 
 #[derive(serde::Serialize)]
