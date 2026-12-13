@@ -56,6 +56,12 @@ async fn resolve_err(
     "single.example.com",
     vec!["93.184.216.34"]
 )]
+#[case::allowed_by_wildcard_hostname_pattern(
+    Some(vec!["*.example.com"]),
+    Some(vec!["10.0.0.0/8"]),
+    "single.example.com",
+    vec!["93.184.216.34"]
+)]
 #[tokio::test]
 async fn test_resolve_returns_socket_addrs_with_port_zero(
     #[case] allow_hosts: Option<Vec<&str>>,
@@ -93,6 +99,28 @@ async fn test_resolve_propagates_disallowed_ip_error() {
         err.downcast_ref::<DuringRequestInspectionErrors>(),
         Some(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address })
             if *ip_address == IpAddr::from_str("10.0.0.5").unwrap()
+    ));
+
+    let wildcard_allow_with_deny_cidr = PanierReqwestDnsResolver::new(
+        &build_proxy_with_hosts(Some(vec!["*.example.com"]), Some(vec!["10.0.0.0/8"])),
+        build_offline_resolver(DEFAULT_HOSTS_CONF),
+    );
+    let err = resolve_err(&wildcard_allow_with_deny_cidr, "denied.example.com").await;
+    assert!(matches!(
+        err.downcast_ref::<DuringRequestInspectionErrors>(),
+        Some(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address })
+            if *ip_address == IpAddr::from_str("10.0.0.5").unwrap()
+    ));
+
+    let wildcard_deny = PanierReqwestDnsResolver::new(
+        &build_proxy_with_hosts(None, Some(vec!["*.example.com"])),
+        build_offline_resolver(DEFAULT_HOSTS_CONF),
+    );
+    let err = resolve_err(&wildcard_deny, "single.example.com").await;
+    assert!(matches!(
+        err.downcast_ref::<DuringRequestInspectionErrors>(),
+        Some(DuringRequestInspectionErrors::HostnameNotAllowed { hostname })
+            if hostname == "single.example.com"
     ));
 }
 

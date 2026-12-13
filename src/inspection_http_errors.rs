@@ -74,7 +74,8 @@ pub fn map_upstream_reqwest_error(err: &reqwest::Error) -> Response {
 
         if let Some(during_err) = cause.downcast_ref::<DuringRequestInspectionErrors>() {
             let status_code = match during_err {
-                DuringRequestInspectionErrors::IPAddressNotAllowed { .. } => StatusCode::FORBIDDEN,
+                DuringRequestInspectionErrors::IPAddressNotAllowed { .. }
+                | DuringRequestInspectionErrors::HostnameNotAllowed { .. } => StatusCode::FORBIDDEN,
                 DuringRequestInspectionErrors::RequestBodyLimitExceeded { .. } => {
                     StatusCode::PAYLOAD_TOO_LARGE
                 }

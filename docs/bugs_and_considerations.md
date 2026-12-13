@@ -6,22 +6,25 @@
 
 ## 1. 重大なバグ・セキュリティ上の問題（SSRF / 認可バイパス / 機能不全）
 
-### 1.1 `allow_hosts` にワイルドカードパターン（`*.example.com` 等）を設定すると、対象ドメインへの通信が必ず `403` で失敗する
+### 1.1 [修正済み] `allow_hosts` にワイルドカードパターン（`*.example.com` 等）を設定すると、対象ドメインへの通信が必ず `403` で失敗する
 - **該当箇所**:
-  - `src/request_handler.rs` (`on_proxy_request`) → `src/reqwest_dns_resolver.rs` (`PanierReqwestDnsResolver::resolve`) → `src/during_request_inspection.rs` (`check_is_allowed_ip_address` → `is_ip_matched_in_config_hosts`)
+  - `src/request_handler.rs` (`on_proxy_request`) → `src/reqwest_dns_resolver.rs` (`PanierReqwestDnsResolver::resolve`) → `src/during_request_inspection.rs` (`check_is_allowed_ip_address_and_host` → `is_hostname_pattern_matched_in_config_hosts` / `is_ip_matched_in_config_hosts`)
+  - `src/request_handler.rs` (`on_proxy_request`) → `src/inspection_http_errors.rs` (`map_upstream_reqwest_error`)
 - **問題の詳細**:
-  - `allow_hosts` が `Some` の場合、DNS 解決後の IP 検査ですべての解決先 IP が `is_ip_matched_in_config_hosts` を満たす必要があるが、`ConfigHost::HostNamePattern(_) => false` となっており、解決対象ホスト名 `name` も検査関数へ渡されていない。
-  - そのため、`allow_hosts: ["*.trusted.example.org"]`（または `tests/config_file.rs` のテスト例にある `["api.example.com", "*.trusted.example.org"]`）で `sub.trusted.example.org` にアクセスすると、URL 検査（`before_request_inspection`）は通過しても DNS 解決直後に必ず `403 Forbidden (IP address ... is not allowed)` になる（`tests/request_handler.rs` では `"127.0.0.1"` を同時に `allow_hosts` に入れていたため表面化していなかった）。
-  - さらに後述の **1.2** と組み合わさることで、**`allow_hosts: ["*"]` と設定すると「すべてのドメイン名は 403 で拒否されるのに、`http://127.0.0.1/` など IP 直指定だけは 200 で通る」** という逆転現象が起きる。
+  - 旧 `check_is_allowed_ip_address` では、`allow_hosts` が `Some` の場合にすべての解決先 IP が `is_ip_matched_in_config_hosts` を満たす必要があったが、`ConfigHost::HostNamePattern(_) => false` となっており、解決対象ホスト名 `name` も検査関数へ渡されていなかった。
+  - そのため、`allow_hosts: ["*.trusted.example.org"]`（または `tests/config_file.rs` のテスト例にある `["api.example.com", "*.trusted.example.org"]`）で `sub.trusted.example.org` にアクセスすると、URL 検査（`before_request_inspection`）は通過しても DNS 解決直後に必ず `403 Forbidden (IP address ... is not allowed)` になっていた。
+- **修正内容とトレードオフ**:
+  - `PanierReqwestDnsResolver::resolve` から解決対象ホスト名 `name` を `check_is_allowed_ip_address_and_host` に渡し、先に `deny_hosts`（ワイルドカードパターンおよび解決後 IP）を検査したうえで、`allow_hosts` のワイルドカードパターンに一致した場合は `allow_hosts` 側の IP 検査を行わずに許可する仕様とした。
+  - **運用上のトレードオフ**: ワイルドカードパターンは事前に許可 IP 集合を確定できないため、一致時は `allow_hosts` 側で解決先 IP を検証しない。DNS Rebinding 等による内部ネットワークへの到達を防ぐには、`deny_hosts` でプライベート／ループバック／リンクローカル帯（`10.0.0.0/8`, `127.0.0.0/8`, `169.254.0.0/16` 等）を併用して拒否する必要がある（また後述の **1.2** は引き続き別途対処が必要）。
 
 ### 1.2 URL（初期リクエスト・リダイレクト先）に IP リテラルを直指定すると DNS 検査がスキップされ、ホスト名指定の `deny_hosts` をバイパスできる
 - **該当箇所**:
   - `src/request_handler.rs` (`on_proxy_request`) → `src/before_request_inspection.rs` (`inspect_before_request` → `inspect_url_before_request` → `check_is_allowed_host_pattern`)
   - `src/request_handler.rs` (`on_proxy_request`) → `src/reqwest_redirect_policy.rs` (`build_reqwest_redirect_policy`) → `src/before_request_inspection.rs` (`inspect_url_before_request` → `check_is_allowed_host_pattern`)
-  - `src/request_handler.rs` (`on_proxy_request`) → `src/reqwest_dns_resolver.rs` (`PanierReqwestDnsResolver::resolve`) → `src/during_request_inspection.rs` (`check_is_allowed_ip_address`)
+  - `src/request_handler.rs` (`on_proxy_request`) → `src/reqwest_dns_resolver.rs` (`PanierReqwestDnsResolver::resolve`) → `src/during_request_inspection.rs` (`check_is_allowed_ip_address_and_host`)
 - **問題の詳細**:
   - `reqwest`（内部の `hyper-util`）は URL のホストが IP リテラルの場合、カスタム DNS リゾルバ `Resolve::resolve` を呼び出さない。
-  - そのため `deny_hosts: ["internal.example.local"]` のようにホスト名で拒否設定している場合、その実体 IP を `http://192.168.10.20/` のように直接指定（またはリダイレクト）されると、`check_is_allowed_ip_address` が一度も実行されずに通信が成功する。
+  - そのため `deny_hosts: ["internal.example.local"]` のようにホスト名で拒否設定している場合、その実体 IP を `http://192.168.10.20/` のように直接指定（またはリダイレクト）されると、`check_is_allowed_ip_address_and_host` が一度も実行されずに通信が成功する。
 
 ### 1.3 URL の userinfo (`http://user:pass@host/`) による `http_request_drop_headers` / `http_request_pass_headers` のバイパス
 - **該当箇所**:
@@ -60,10 +63,10 @@
 
 ### 2.4 設定内のホスト名が 1 つでも名前解決失敗（`NXDomain` 等）すると全通信が `502` になり、CDN 環境でも誤拒否が起きる
 - **該当箇所**:
-  - `src/request_handler.rs` (`on_proxy_request`) → `src/reqwest_dns_resolver.rs` (`PanierReqwestDnsResolver::resolve`) → `src/during_request_inspection.rs` (`check_is_allowed_ip_address` → `ConfigHostName::lookup_ip` / `is_ip_matched_in_config_hosts`)
+  - `src/request_handler.rs` (`on_proxy_request`) → `src/reqwest_dns_resolver.rs` (`PanierReqwestDnsResolver::resolve`) → `src/during_request_inspection.rs` (`check_is_allowed_ip_address_and_host` → `ConfigHostName::lookup_ip` / `is_ip_matched_in_config_hosts`)
 - **問題の詳細**:
   1. **単一障害点**: リクエストのたびに `allow_hosts` と `deny_hosts` 内の全 `HostName` を直列に DNS 解決し、`?` で即エラー返却している。たとえば `deny_hosts` に入れた古いドメインが 1 つ失効して `NXDomain` になっただけで、無関係な許可ホストへの全リクエストが `502 Bad Gateway` で停止する。
-  2. **CDN / ラウンドロビン DNS での自己不一致**: `PanierReqwestDnsResolver::resolve` で対象ホストを解決した直後に、`check_is_allowed_ip_address` 内で同じ設定ホストを**もう一度** `lookup_ip` している。TTL が短い CDN / ALB 等で 1 回目と 2 回目で異なる IP サブセットが返ると、`allow_hosts: ["api.example.com"]` で `api.example.com` 自身にアクセスしているにもかかわらず `403 IPAddressNotAllowed` になる。また IPv4 CIDR のみを `allow_hosts` に書いた場合、デュアルスタックドメインが `AAAA` レコードも返すと全 IP 一致条件により `403` になる。
+  2. **CDN / ラウンドロビン DNS での自己不一致**: `PanierReqwestDnsResolver::resolve` で対象ホストを解決した直後に、`check_is_allowed_ip_address_and_host` 内で同じ設定ホストを**もう一度** `lookup_ip` している。TTL が短い CDN / ALB 等で 1 回目と 2 回目で異なる IP サブセットが返ると、`allow_hosts: ["api.example.com"]` で `api.example.com` 自身にアクセスしているにもかかわらず `403 IPAddressNotAllowed` になる。また IPv4 CIDR のみを `allow_hosts` に書いた場合、デュアルスタックドメインが `AAAA` レコードも返すと全 IP 一致条件により `403` になる。
 
 ---
 
@@ -85,7 +88,7 @@
 
 ### 3.3 クライアントへのエラーレスポンスによる内部情報漏洩（内部 DNS オラクル）
 - **該当箇所**:
-  - `src/request_handler.rs` (`on_proxy_request`) → `src/reqwest_dns_resolver.rs` (`PanierReqwestDnsResolver::resolve`) → `src/during_request_inspection.rs` (`check_is_allowed_ip_address` → `ConfigHostName::lookup_ip`)
+  - `src/request_handler.rs` (`on_proxy_request`) → `src/reqwest_dns_resolver.rs` (`PanierReqwestDnsResolver::resolve`) → `src/during_request_inspection.rs` (`check_is_allowed_ip_address_and_host` → `ConfigHostName::lookup_ip`)
   - `src/request_handler.rs` (`on_proxy_request`) → `src/inspection_http_errors.rs` (`map_upstream_reqwest_error`)
 - **問題の詳細**:
   - `IPAddressNotAllowed` が解決後の内部 IP アドレス（`"IP address 10.0.0.5 is not allowed"`）をそのままレスポンス JSON に含めるため、内部ホスト名の IP を特定するオラクルとして悪用できる。
