@@ -3,7 +3,6 @@ use crate::before_request_inspection::{
 };
 use crate::config_file::{HttpMethods, Proxy};
 use crate::resolved_host_policy::{ResolvedConfigHost, ResolvedHostPolicy};
-use hickory_resolver::net::NetError;
 use reqwest::StatusCode;
 use std::net::IpAddr;
 use thiserror::Error;
@@ -15,8 +14,6 @@ pub enum DuringRequestInspectionErrors {
     IPAddressNotAllowed { ip_address: IpAddr },
     #[error("Hostname {hostname} is not allowed")]
     HostnameNotAllowed { hostname: String },
-    #[error("Failed to lookup host {host}. Inner error: {inner_error}")]
-    FailedToLookupHost { host: String, inner_error: NetError },
     #[error("Redirect count exceeds maximum allowed redirects {max_redirects}")]
     MaxRedirectsExceeded { max_redirects: u32 },
     #[error("Request body size exceeds limit {max_size_bytes}")]
@@ -108,16 +105,24 @@ fn is_ip_matched_in_config_hosts(
     ip_address: IpAddr,
     config_hosts: &[ResolvedConfigHost],
 ) -> bool {
-    config_hosts
-        .iter()
-        .any(|config_host| config_host.is_ip_address_matches(ip_address))
+    config_hosts.iter().any(|config_host| match config_host {
+        ResolvedConfigHost::IpAddress(config_ip) => config_ip.is_ip_address_in_range(ip_address),
+        ResolvedConfigHost::HostName(resolved_host_name) => {
+            resolved_host_name.is_ip_address_matches(ip_address)
+        }
+        // Trade-off: Wildcard patterns cannot be pre-resolved to IPs and are matched by hostname only via `is_hostname_pattern_matched_in_config_hosts`.
+        ResolvedConfigHost::HostNamePattern(_) => false,
+    })
 }
 
 fn is_hostname_pattern_matched_in_config_hosts(
     hostname: &str,
     config_hosts: &[ResolvedConfigHost],
 ) -> bool {
-    config_hosts
-        .iter()
-        .any(|config_host| config_host.is_hostname_pattern_matches(hostname))
+    config_hosts.iter().any(|config_host| match config_host {
+        ResolvedConfigHost::HostNamePattern(config_host_name_pattern) => {
+            config_host_name_pattern.is_host_name_pattern_matches(hostname)
+        }
+        _ => false,
+    })
 }

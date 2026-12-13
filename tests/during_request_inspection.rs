@@ -1,7 +1,6 @@
 mod common;
 
 use common::{build_offline_resolver, build_proxy_with_hosts};
-use hickory_resolver::net::NetError;
 use panier::before_request_inspection::BeforeRequestInspectionErrors;
 use panier::config_file::{HttpMethods, Proxy};
 use panier::during_request_inspection::{
@@ -161,9 +160,13 @@ async fn test_check_is_allowed_ip_address_and_host(
 ) {
     let proxy = build_proxy_with_hosts(allow_hosts, deny_hosts);
     let resolver = build_offline_resolver(DEFAULT_HOSTS_CONF);
-    let host_policy = ResolvedHostPolicy::resolve_from_proxy(&proxy, &resolver)
-        .await
-        .unwrap();
+    let host_policy = ResolvedHostPolicy::resolve(
+        proxy.allow_hosts.as_deref(),
+        proxy.deny_hosts.as_deref(),
+        &resolver,
+    )
+    .await
+    .unwrap();
     let ips: Vec<IpAddr> = target_ips
         .into_iter()
         .map(|ip| IpAddr::from_str(ip).unwrap())
@@ -243,9 +246,13 @@ async fn test_check_is_allowed_url_ip_literal(
 ) {
     let proxy = build_proxy_with_hosts(allow_hosts, deny_hosts);
     let resolver = build_offline_resolver(DEFAULT_HOSTS_CONF);
-    let host_policy = ResolvedHostPolicy::resolve_from_proxy(&proxy, &resolver)
-        .await
-        .unwrap();
+    let host_policy = ResolvedHostPolicy::resolve(
+        proxy.allow_hosts.as_deref(),
+        proxy.deny_hosts.as_deref(),
+        &resolver,
+    )
+    .await
+    .unwrap();
     let url = Url::parse(raw_url).unwrap();
 
     match (check_is_allowed_url_ip_literal(&host_policy, &url), expected) {
@@ -271,16 +278,6 @@ fn test_during_request_inspection_errors_display() {
     assert_eq!(
         host_not_allowed.to_string(),
         "Hostname blocked.example.com is not allowed"
-    );
-
-    let lookup_failed = DuringRequestInspectionErrors::FailedToLookupHost {
-        host: "unreachable.example.com".to_string(),
-        inner_error: NetError::NoConnections,
-    };
-    assert!(
-        lookup_failed
-            .to_string()
-            .starts_with("Failed to lookup host unreachable.example.com. Inner error: ")
     );
 }
 

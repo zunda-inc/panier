@@ -11,7 +11,7 @@ use crate::http_errors::{PanierHttpJsonError, extract_validated};
 use crate::inspection_http_errors::{
     map_after_request_inspection_error, map_after_request_inspection_results_when_error,
     map_before_request_inspection_results_when_error, map_during_request_inspection_error,
-    map_upstream_reqwest_error,
+    map_resolved_host_policy_error, map_upstream_reqwest_error,
 };
 use crate::reqwest_dns_resolver::PanierReqwestDnsResolver;
 use crate::reqwest_redirect_policy::build_reqwest_redirect_policy;
@@ -94,9 +94,15 @@ pub async fn on_proxy_request(
 
     // Resolve configured hostnames once up front so IP checks work synchronously across initial IP literals,
     // DNS resolution, and redirects without TOCTOU.
-    let host_policy = match ResolvedHostPolicy::resolve_from_proxy(proxy, &state.resolver).await {
+    let host_policy = match ResolvedHostPolicy::resolve(
+        proxy.allow_hosts.as_deref(),
+        proxy.deny_hosts.as_deref(),
+        &state.resolver,
+    )
+    .await
+    {
         Ok(resolved) => Arc::new(resolved),
-        Err(err) => return map_during_request_inspection_error(&err),
+        Err(err) => return map_resolved_host_policy_error(&err),
     };
 
     if let Err(err) = check_is_allowed_url_ip_literal(&host_policy, &query_params.req) {

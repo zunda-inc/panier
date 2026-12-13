@@ -36,9 +36,13 @@ async fn build_test_dns_resolver(
     proxy: &Proxy,
     resolver: Arc<Resolver<TokioRuntimeProvider>>,
 ) -> PanierReqwestDnsResolver {
-    let host_policy = ResolvedHostPolicy::resolve_from_proxy(proxy, &resolver)
-        .await
-        .unwrap();
+    let host_policy = ResolvedHostPolicy::resolve(
+        proxy.allow_hosts.as_deref(),
+        proxy.deny_hosts.as_deref(),
+        &resolver,
+    )
+    .await
+    .unwrap();
     PanierReqwestDnsResolver::new(Arc::new(host_policy), resolver)
 }
 
