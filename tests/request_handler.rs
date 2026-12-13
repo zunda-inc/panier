@@ -118,6 +118,18 @@ async fn spawn_mock_origin() -> u16 {
             }),
         )
         .route(
+            "/redirect-denied-ip",
+            get(move || async move {
+                (
+                    StatusCode::FOUND,
+                    [(
+                        header::LOCATION,
+                        format!("http://10.0.0.5:{port}/json-valid"),
+                    )],
+                )
+            }),
+        )
+        .route(
             "/redirect-loop",
             get(move || async move {
                 (
@@ -439,6 +451,81 @@ async fn test_proxy_enforces_dns_ip_redirect_and_method_inspections() {
         redir_method_json["message"],
         "HTTP method GET is not allowed"
     );
+}
+
+#[tokio::test]
+async fn test_proxy_blocks_direct_and_redirected_ip_literals_matching_denied_hostname() {
+    let origin_port = spawn_mock_origin().await;
+
+    let deny_ten_by_hostname = build_proxy_with_hosts(None, Some(vec!["denied-dns.example.test"]));
+    let deny_loopback_by_hostname =
+        build_proxy_with_hosts(None, Some(vec!["allowed.example.test"]));
+
+    let panier_port = spawn_panier_server(HashMap::from([
+        ("deny-ten".to_string(), deny_ten_by_hostname),
+        ("deny-loopback".to_string(), deny_loopback_by_hostname),
+    ]))
+    .await;
+    let client = reqwest::Client::new();
+
+    // 1. Direct IPv4 literal to reachable loopback origin when its hostname is in `deny_hosts` -> 403
+    let direct_loopback_resp = client
+        .get(proxy_url(
+            panier_port,
+            "deny-loopback",
+            &format!("http://127.0.0.1:{origin_port}/json-valid"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(direct_loopback_resp.status(), StatusCode::FORBIDDEN);
+    let direct_loopback_json: Value =
+        serde_json::from_slice(&direct_loopback_resp.bytes().await.unwrap()).unwrap();
+    assert_eq!(
+        direct_loopback_json["message"],
+        "IP address 127.0.0.1 is not allowed"
+    );
+
+    // 2. Direct IPv4 and IPv4-mapped IPv6 literals matching `denied-dns.example.test` (10.0.0.5) -> 403
+    for raw_target in [
+        format!("http://10.0.0.5:{origin_port}/json-valid"),
+        format!("http://[::ffff:10.0.0.5]:{origin_port}/json-valid"),
+    ] {
+        let resp = client
+            .get(proxy_url(panier_port, "deny-ten", &raw_target))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    }
+
+    // 3. Redirect from allowed domain (`redirect.example.test`) to IP literal `10.0.0.5` -> 403
+    let redir_to_denied_ip = client
+        .get(proxy_url(
+            panier_port,
+            "deny-ten",
+            &format!("http://redirect.example.test:{origin_port}/redirect-denied-ip"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(redir_to_denied_ip.status(), StatusCode::FORBIDDEN);
+    let redir_json: Value =
+        serde_json::from_slice(&redir_to_denied_ip.bytes().await.unwrap()).unwrap();
+    assert_eq!(redir_json["message"], "IP address 10.0.0.5 is not allowed");
+
+    // 4. Unmatched IP literal (`127.0.0.1`) under `deny-ten` is permitted -> 200
+    let allowed_ip_resp = client
+        .get(proxy_url(
+            panier_port,
+            "deny-ten",
+            &format!("http://127.0.0.1:{origin_port}/json-valid"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(allowed_ip_resp.status(), StatusCode::OK);
+    assert_eq!(allowed_ip_resp.text().await.unwrap(), r#"{"ok": [1, 2]}"#);
 }
 
 #[tokio::test]

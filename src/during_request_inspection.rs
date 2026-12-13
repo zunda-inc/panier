@@ -2,15 +2,12 @@ use crate::before_request_inspection::{
     BeforeRequestInspectionErrors, check_is_allowed_http_methods,
 };
 use crate::config_file::{HttpMethods, Proxy};
-use crate::config_host::{ConfigHost, ConfigHostName};
-use hickory_resolver::Resolver;
-use hickory_resolver::lookup_ip::LookupIp;
+use crate::resolved_host_policy::{ResolvedConfigHost, ResolvedHostPolicy};
 use hickory_resolver::net::NetError;
-use hickory_resolver::net::runtime::TokioRuntimeProvider;
 use reqwest::StatusCode;
-use std::collections::HashMap;
 use std::net::IpAddr;
 use thiserror::Error;
+use url::{Host, Url};
 
 #[derive(Error, Debug)]
 pub enum DuringRequestInspectionErrors {
@@ -26,65 +23,56 @@ pub enum DuringRequestInspectionErrors {
     RequestBodyLimitExceeded { max_size_bytes: u64 },
 }
 
-pub async fn check_is_allowed_ip_address_and_host(
-    proxy: &Proxy,
+pub fn check_is_allowed_ip_address_and_host(
+    host_policy: &ResolvedHostPolicy,
     hostname: impl Into<String>,
-    target_resolved_results: &LookupIp,
-    resolver: &Resolver<TokioRuntimeProvider>,
-    resolved_hosts: &mut HashMap<String, LookupIp>,
+    target_ips: &[IpAddr],
 ) -> Result<(), DuringRequestInspectionErrors> {
     let hostname = hostname.into();
-    let allow_hosts = &proxy.allow_hosts;
-    let deny_hosts = &proxy.deny_hosts;
 
-    let mut resolve_list = allow_hosts.as_ref().unwrap_or(&vec![]).clone();
-    resolve_list.append(&mut deny_hosts.as_ref().unwrap_or(&vec![]).clone());
-
-    for x in resolve_list {
-        match x {
-            ConfigHost::HostName(config_host) => {
-                let host_key = config_host.as_str().to_ascii_lowercase();
-                // Don't resolve if already resolved(Will cause TOCTOU)
-                if resolved_hosts.contains_key(&host_key) {
-                    continue;
-                }
-
-                let resolved_ips = config_host.lookup_ip(resolver).await?;
-                resolved_hosts.insert(host_key, resolved_ips);
-            }
-            _ => {}
-        }
-    }
-
-    if let Some(deny_hosts) = deny_hosts {
+    if let Some(deny_hosts) = &host_policy.deny_hosts {
         // Trade-off: Wildcard patterns cannot be pre-resolved to IPs, so `deny_hosts` patterns match only the hostname string.
         if is_hostname_pattern_matched_in_config_hosts(&hostname, deny_hosts) {
-            return Err(DuringRequestInspectionErrors::HostnameNotAllowed {
-                hostname: hostname.clone(),
-            });
+            return Err(DuringRequestInspectionErrors::HostnameNotAllowed { hostname });
         }
 
-        for ip_address in target_resolved_results.iter() {
-            if is_ip_matched_in_config_hosts(ip_address, deny_hosts, resolved_hosts) {
+        for &ip_address in target_ips {
+            if is_ip_matched_in_config_hosts(ip_address, deny_hosts) {
                 return Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address });
             }
         }
     }
 
-    if let Some(allow_hosts) = allow_hosts {
+    if let Some(allow_hosts) = &host_policy.allow_hosts {
         // Trade-off: Matching an `allow_hosts` wildcard skips allow-list IP verification; pair with `deny_hosts` CIDRs to block private IPs.
         if is_hostname_pattern_matched_in_config_hosts(&hostname, allow_hosts) {
             return Ok(());
         }
 
-        for ip_address in target_resolved_results.iter() {
-            if !is_ip_matched_in_config_hosts(ip_address, allow_hosts, resolved_hosts) {
+        for &ip_address in target_ips {
+            if !is_ip_matched_in_config_hosts(ip_address, allow_hosts) {
                 return Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address });
             }
         }
     }
 
     Ok(())
+}
+
+pub fn check_is_allowed_url_ip_literal(
+    host_policy: &ResolvedHostPolicy,
+    url: &Url,
+) -> Result<(), DuringRequestInspectionErrors> {
+    let Some(host_str) = url.host_str() else {
+        return Ok(());
+    };
+    let ip_address = match url.host() {
+        Some(Host::Ipv4(v4)) => IpAddr::V4(v4),
+        Some(Host::Ipv6(v6)) => IpAddr::V6(v6),
+        _ => return Ok(()),
+    };
+
+    check_is_allowed_ip_address_and_host(host_policy, host_str, &[ip_address])
 }
 
 pub fn check_is_allowed_http_methods_during_redirect(
@@ -118,45 +106,18 @@ pub fn check_is_allowed_http_methods_during_redirect(
 
 fn is_ip_matched_in_config_hosts(
     ip_address: IpAddr,
-    config_hosts: &[ConfigHost],
-    resolved_hosts: &HashMap<String, LookupIp>,
+    config_hosts: &[ResolvedConfigHost],
 ) -> bool {
-    config_hosts.iter().any(|config_host| match config_host {
-        ConfigHost::IpAddress(config_ip) => config_ip.is_ip_address_in_range(ip_address),
-        ConfigHost::HostName(config_host_name) => resolved_hosts
-            .get(&config_host_name.as_str().to_ascii_lowercase())
-            .is_some_and(|lookup| {
-                lookup
-                    .iter()
-                    .any(|resolved_ip| resolved_ip.to_canonical() == ip_address.to_canonical())
-            }),
-        // Trade-off: Wildcard patterns cannot be pre-resolved to IPs and are matched by hostname only via `is_hostname_pattern_matched_in_config_hosts`.
-        ConfigHost::HostNamePattern(_) => false,
-    })
+    config_hosts
+        .iter()
+        .any(|config_host| config_host.is_ip_address_matches(ip_address))
 }
 
 fn is_hostname_pattern_matched_in_config_hosts(
     hostname: &str,
-    config_hosts: &[ConfigHost],
+    config_hosts: &[ResolvedConfigHost],
 ) -> bool {
-    config_hosts.iter().any(|config_host| match config_host {
-        ConfigHost::HostNamePattern(config_host_name_pattern) => {
-            config_host_name_pattern.is_host_name_pattern_matches(hostname)
-        }
-        _ => false,
-    })
-}
-
-impl ConfigHostName {
-    async fn lookup_ip(
-        &self,
-        resolver: &Resolver<TokioRuntimeProvider>,
-    ) -> Result<LookupIp, DuringRequestInspectionErrors> {
-        Ok(resolver.lookup_ip(self.as_str()).await.map_err(|e| {
-            DuringRequestInspectionErrors::FailedToLookupHost {
-                host: self.as_string(),
-                inner_error: e,
-            }
-        })?)
-    }
+    config_hosts
+        .iter()
+        .any(|config_host| config_host.is_hostname_pattern_matches(hostname))
 }

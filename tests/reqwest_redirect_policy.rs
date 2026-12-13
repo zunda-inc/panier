@@ -5,11 +5,15 @@ use axum::Router;
 use axum::http::{Method, StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::{any, get};
-use common::build_proxy_with_hosts;
+use common::{build_offline_resolver, build_proxy_with_hosts};
 use panier::before_request_inspection::BeforeRequestInspectionErrors;
 use panier::config_file::{HttpMethods, Protocol, Proxy};
 use panier::during_request_inspection::DuringRequestInspectionErrors;
 use panier::reqwest_redirect_policy::build_reqwest_redirect_policy;
+use panier::resolved_host_policy::ResolvedHostPolicy;
+use std::net::IpAddr;
+use std::str::FromStr;
+use std::sync::Arc;
 use tokio::net::TcpListener;
 
 async fn spawn_redirect_test_server() -> u16 {
@@ -160,8 +164,9 @@ async fn spawn_redirect_test_server() -> u16 {
 }
 
 fn build_client_for_method(proxy: &Proxy, method: &HttpMethods) -> reqwest::Client {
+    let host_policy = Arc::new(ResolvedHostPolicy::default());
     reqwest::Client::builder()
-        .redirect(build_reqwest_redirect_policy(proxy, method))
+        .redirect(build_reqwest_redirect_policy(proxy, host_policy, method))
         .build()
         .unwrap()
 }
@@ -414,4 +419,36 @@ async fn test_redirect_policy_rechecks_http_method_across_single_and_multi_hop_r
         .unwrap();
     assert_eq!(hop_302_307_ok.status(), StatusCode::OK);
     assert_eq!(hop_302_307_ok.text().await.unwrap(), "reached final");
+}
+
+#[tokio::test]
+async fn test_redirect_policy_blocks_ip_literal_redirect_matching_denied_hostname() {
+    let port = spawn_redirect_test_server().await;
+    let proxy = build_proxy_with_hosts(None, Some(vec!["internal.example.test"]));
+    let resolver = build_offline_resolver("10.0.0.5 internal.example.test\n");
+    let host_policy = Arc::new(
+        ResolvedHostPolicy::resolve_from_proxy(&proxy, &resolver)
+            .await
+            .unwrap(),
+    );
+
+    let client = reqwest::Client::builder()
+        .redirect(build_reqwest_redirect_policy(
+            &proxy,
+            host_policy,
+            &HttpMethods::GET,
+        ))
+        .build()
+        .unwrap();
+
+    let err = client
+        .get(format!("http://127.0.0.1:{port}/to-denied-host"))
+        .send()
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        Chain::new(&err).find_map(|e| e.downcast_ref::<DuringRequestInspectionErrors>()),
+        Some(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address })
+            if *ip_address == IpAddr::from_str("10.0.0.5").unwrap()
+    ));
 }

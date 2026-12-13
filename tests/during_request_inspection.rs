@@ -1,18 +1,19 @@
 mod common;
 
-use common::{build_lookup_ip, build_offline_resolver, build_proxy_with_hosts};
+use common::{build_offline_resolver, build_proxy_with_hosts};
 use hickory_resolver::net::NetError;
 use panier::before_request_inspection::BeforeRequestInspectionErrors;
 use panier::config_file::{HttpMethods, Proxy};
 use panier::during_request_inspection::{
     DuringRequestInspectionErrors, check_is_allowed_http_methods_during_redirect,
-    check_is_allowed_ip_address_and_host,
+    check_is_allowed_ip_address_and_host, check_is_allowed_url_ip_literal,
 };
+use panier::resolved_host_policy::ResolvedHostPolicy;
 use reqwest::StatusCode;
 use rstest::rstest;
-use std::collections::HashMap;
 use std::net::IpAddr;
 use std::str::FromStr;
+use url::Url;
 
 const DEFAULT_HOSTS_CONF: &str = "\
 203.0.113.10 allowed.example.com
@@ -160,17 +161,15 @@ async fn test_check_is_allowed_ip_address_and_host(
 ) {
     let proxy = build_proxy_with_hosts(allow_hosts, deny_hosts);
     let resolver = build_offline_resolver(DEFAULT_HOSTS_CONF);
-    let target_lookup = build_lookup_ip(&format!("{hostname}."), &target_ips);
-    let mut resolved_hosts = HashMap::new();
+    let host_policy = ResolvedHostPolicy::resolve_from_proxy(&proxy, &resolver)
+        .await
+        .unwrap();
+    let ips: Vec<IpAddr> = target_ips
+        .into_iter()
+        .map(|ip| IpAddr::from_str(ip).unwrap())
+        .collect();
 
-    let result = check_is_allowed_ip_address_and_host(
-        &proxy,
-        hostname,
-        &target_lookup,
-        &resolver,
-        &mut resolved_hosts,
-    )
-    .await;
+    let result = check_is_allowed_ip_address_and_host(&host_policy, hostname, &ips);
 
     match (result, expected) {
         (Ok(()), Ok(())) => {}
@@ -186,106 +185,77 @@ async fn test_check_is_allowed_ip_address_and_host(
     }
 }
 
-#[tokio::test]
-async fn test_check_is_allowed_ip_address_populates_resolved_hosts_for_allow_and_deny() {
-    let proxy = build_proxy_with_hosts(
-        Some(vec!["allowed.example.com", "*.ignored.example.com"]),
-        Some(vec!["denied.example.com", "10.0.0.0/8"]),
-    );
-    let resolver = build_offline_resolver(DEFAULT_HOSTS_CONF);
-    let target_lookup = build_lookup_ip("target.example.com.", &["203.0.113.10"]);
-    let mut resolved_hosts = HashMap::new();
-
-    check_is_allowed_ip_address_and_host(
-        &proxy,
-        "target.example.com",
-        &target_lookup,
-        &resolver,
-        &mut resolved_hosts,
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(resolved_hosts.len(), 2);
-    assert_eq!(
-        resolved_hosts["allowed.example.com"].iter().collect::<Vec<_>>(),
-        vec![IpAddr::from_str("203.0.113.10").unwrap()]
-    );
-    assert_eq!(
-        resolved_hosts["denied.example.com"].iter().collect::<Vec<_>>(),
-        vec![IpAddr::from_str("192.168.10.20").unwrap()]
-    );
-}
-
-#[tokio::test]
-async fn test_check_is_allowed_ip_address_reuses_cached_resolved_hosts_without_re_resolving() {
-    let proxy = build_proxy_with_hosts(Some(vec!["Cached.EXAMPLE.com"]), None);
-    let empty_resolver = build_offline_resolver("");
-    let mut resolved_hosts = HashMap::from([(
-        "cached.example.com".to_string(),
-        build_lookup_ip("cached.example.com.", &["203.0.113.50"]),
-    )]);
-
-    let allowed_target = build_lookup_ip("target.example.com.", &["203.0.113.50"]);
-    check_is_allowed_ip_address_and_host(
-        &proxy,
-        "target.example.com",
-        &allowed_target,
-        &empty_resolver,
-        &mut resolved_hosts,
-    )
-    .await
-    .unwrap();
-
-    // Even if resolver later returns a different IP, cached entry wins (TOCTOU prevention).
-    let updated_resolver = build_offline_resolver("198.51.100.99 cached.example.com\n");
-    let new_ip_target = build_lookup_ip("target.example.com.", &["198.51.100.99"]);
-    let err = check_is_allowed_ip_address_and_host(
-        &proxy,
-        "target.example.com",
-        &new_ip_target,
-        &updated_resolver,
-        &mut resolved_hosts,
-    )
-    .await
-    .unwrap_err();
-    assert!(matches!(
-        err,
-        DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address }
-            if ip_address == IpAddr::from_str("198.51.100.99").unwrap()
-    ));
-}
-
 #[rstest]
-#[case::unresolvable_in_allow_hosts(Some(vec!["missing-allow.example.com"]), None, "missing-allow.example.com")]
-#[case::unresolvable_in_deny_hosts(None, Some(vec!["missing-deny.example.com"]), "missing-deny.example.com")]
+#[case::domain_url_is_skipped(
+    None,
+    Some(vec!["denied.example.com"]),
+    "http://denied.example.com/",
+    Ok(())
+)]
+#[case::ipv4_literal_matching_denied_hostname_is_blocked(
+    None,
+    Some(vec!["denied.example.com"]),
+    "http://192.168.10.20/",
+    Err("192.168.10.20")
+)]
+#[case::ipv4_dword_normalized_matching_denied_hostname_is_blocked(
+    None,
+    Some(vec!["denied.example.com"]),
+    "http://3232238100/",
+    Err("192.168.10.20")
+)]
+#[case::ipv4_mapped_ipv6_matching_denied_hostname_is_blocked(
+    None,
+    Some(vec!["denied.example.com"]),
+    "http://[::ffff:192.168.10.20]/",
+    Err("::ffff:192.168.10.20")
+)]
+#[case::ipv6_literal_matching_denied_hostname_is_blocked(
+    None,
+    Some(vec!["denied6.example.com"]),
+    "http://[2001:db8:bad::1]/",
+    Err("2001:db8:bad::1")
+)]
+#[case::unmatched_ip_literal_allowed_under_deny_only(
+    None,
+    Some(vec!["denied.example.com"]),
+    "http://93.184.216.34/",
+    Ok(())
+)]
+#[case::broad_allow_cidr_still_blocks_denied_hostname_ip(
+    Some(vec!["192.168.0.0/16"]),
+    Some(vec!["denied.example.com"]),
+    "http://192.168.10.20/",
+    Err("192.168.10.20")
+)]
+#[case::broad_allow_cidr_permits_other_ip_in_range(
+    Some(vec!["192.168.0.0/16"]),
+    Some(vec!["denied.example.com"]),
+    "http://192.168.10.99/",
+    Ok(())
+)]
 #[tokio::test]
-async fn test_check_is_allowed_ip_address_returns_failed_to_lookup_host(
+async fn test_check_is_allowed_url_ip_literal(
     #[case] allow_hosts: Option<Vec<&str>>,
     #[case] deny_hosts: Option<Vec<&str>>,
-    #[case] expected_host: &str,
+    #[case] raw_url: &str,
+    #[case] expected: Result<(), &str>,
 ) {
     let proxy = build_proxy_with_hosts(allow_hosts, deny_hosts);
     let resolver = build_offline_resolver(DEFAULT_HOSTS_CONF);
-    let target_lookup = build_lookup_ip("target.example.com.", &["93.184.216.34"]);
-    let mut resolved_hosts = HashMap::new();
+    let host_policy = ResolvedHostPolicy::resolve_from_proxy(&proxy, &resolver)
+        .await
+        .unwrap();
+    let url = Url::parse(raw_url).unwrap();
 
-    let err = check_is_allowed_ip_address_and_host(
-        &proxy,
-        "target.example.com",
-        &target_lookup,
-        &resolver,
-        &mut resolved_hosts,
-    )
-    .await
-    .unwrap_err();
-    assert!(matches!(
-        err,
-        DuringRequestInspectionErrors::FailedToLookupHost {
-            host,
-            inner_error: NetError::NoConnections,
-        } if host == expected_host
-    ));
+    match (check_is_allowed_url_ip_literal(&host_policy, &url), expected) {
+        (Ok(()), Ok(())) => {}
+        (
+            Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address }),
+            Err(expected_ip),
+        ) => assert_eq!(ip_address, IpAddr::from_str(expected_ip).unwrap()),
+        (actual, expected) => panic!("unexpected result: actual={actual:?}, expected={expected:?}"),
+    }
 }
 
 #[test]

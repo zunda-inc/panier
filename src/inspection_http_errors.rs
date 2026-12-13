@@ -66,6 +66,24 @@ pub fn map_after_request_inspection_results_when_error(
     Ok(())
 }
 
+pub fn map_during_request_inspection_error(err: &DuringRequestInspectionErrors) -> Response {
+    let status_code = match err {
+        DuringRequestInspectionErrors::IPAddressNotAllowed { .. }
+        | DuringRequestInspectionErrors::HostnameNotAllowed { .. } => StatusCode::FORBIDDEN,
+        DuringRequestInspectionErrors::RequestBodyLimitExceeded { .. } => {
+            StatusCode::PAYLOAD_TOO_LARGE
+        }
+        DuringRequestInspectionErrors::FailedToLookupHost { .. }
+        | DuringRequestInspectionErrors::MaxRedirectsExceeded { .. } => StatusCode::BAD_GATEWAY,
+    };
+
+    (
+        status_code,
+        Json(PanierHttpJsonError::new(Some(err.to_string()))),
+    )
+        .into_response()
+}
+
 pub fn map_upstream_reqwest_error(err: &reqwest::Error) -> Response {
     for cause in Chain::new(err) {
         if let Some(before_err) = cause.downcast_ref::<BeforeRequestInspectionErrors>() {
@@ -73,23 +91,7 @@ pub fn map_upstream_reqwest_error(err: &reqwest::Error) -> Response {
         }
 
         if let Some(during_err) = cause.downcast_ref::<DuringRequestInspectionErrors>() {
-            let status_code = match during_err {
-                DuringRequestInspectionErrors::IPAddressNotAllowed { .. }
-                | DuringRequestInspectionErrors::HostnameNotAllowed { .. } => StatusCode::FORBIDDEN,
-                DuringRequestInspectionErrors::RequestBodyLimitExceeded { .. } => {
-                    StatusCode::PAYLOAD_TOO_LARGE
-                }
-                DuringRequestInspectionErrors::FailedToLookupHost { .. }
-                | DuringRequestInspectionErrors::MaxRedirectsExceeded { .. } => {
-                    StatusCode::BAD_GATEWAY
-                }
-            };
-
-            return (
-                status_code,
-                Json(PanierHttpJsonError::new(Some(during_err.to_string()))),
-            )
-                .into_response();
+            return map_during_request_inspection_error(during_err);
         }
     }
 

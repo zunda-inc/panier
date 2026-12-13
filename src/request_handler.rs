@@ -4,14 +4,18 @@ use crate::after_request_inspection::{
 use crate::before_request_inspection::inspect_before_request;
 use crate::config_file::HttpMethods;
 use crate::during_request_filter::{filter_request_headers, filter_response_headers};
-use crate::during_request_inspection::DuringRequestInspectionErrors;
+use crate::during_request_inspection::{
+    DuringRequestInspectionErrors, check_is_allowed_url_ip_literal,
+};
 use crate::http_errors::{PanierHttpJsonError, extract_validated};
 use crate::inspection_http_errors::{
     map_after_request_inspection_error, map_after_request_inspection_results_when_error,
-    map_before_request_inspection_results_when_error, map_upstream_reqwest_error,
+    map_before_request_inspection_results_when_error, map_during_request_inspection_error,
+    map_upstream_reqwest_error,
 };
 use crate::reqwest_dns_resolver::PanierReqwestDnsResolver;
 use crate::reqwest_redirect_policy::build_reqwest_redirect_policy;
+use crate::resolved_host_policy::ResolvedHostPolicy;
 use crate::server::AppState;
 use axum::body::{Body, HttpBody};
 use axum::extract::rejection::QueryRejection;
@@ -22,6 +26,7 @@ use axum::{Json, debug_handler};
 use axum_valid::{Validated, ValidifyRejection};
 use http_body_util::{BodyDataStream, BodyExt, LengthLimitError, Limited};
 use serde::Deserialize;
+use std::sync::Arc;
 use url::Url;
 use validify::Validate;
 
@@ -87,14 +92,32 @@ pub async fn on_proxy_request(
         return e;
     }
 
+    // Resolve configured hostnames once up front so IP checks work synchronously across initial IP literals,
+    // DNS resolution, and redirects without TOCTOU.
+    let host_policy = match ResolvedHostPolicy::resolve_from_proxy(proxy, &state.resolver).await {
+        Ok(resolved) => Arc::new(resolved),
+        Err(err) => return map_during_request_inspection_error(&err),
+    };
+
+    if let Err(err) = check_is_allowed_url_ip_literal(&host_policy, &query_params.req) {
+        return map_during_request_inspection_error(&err);
+    }
+
     // prepare headers
     let filtered_headers = filter_request_headers(proxy, &headers);
 
     // start request
     let should_decompress = proxy.http_response_validate_content.is_some();
     let client = reqwest::Client::builder()
-        .dns_resolver(PanierReqwestDnsResolver::new(proxy, state.resolver))
-        .redirect(build_reqwest_redirect_policy(proxy, &http_method))
+        .dns_resolver(PanierReqwestDnsResolver::new(
+            host_policy.clone(),
+            state.resolver,
+        ))
+        .redirect(build_reqwest_redirect_policy(
+            proxy,
+            host_policy,
+            &http_method,
+        ))
         .gzip(should_decompress)
         .brotli(should_decompress)
         .zstd(should_decompress)

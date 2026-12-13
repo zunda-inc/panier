@@ -2,13 +2,16 @@ use crate::before_request_inspection::inspect_url_before_request;
 use crate::config_file::{HttpMethods, Proxy};
 use crate::during_request_inspection::{
     DuringRequestInspectionErrors, check_is_allowed_http_methods_during_redirect,
+    check_is_allowed_url_ip_literal,
 };
+use crate::resolved_host_policy::ResolvedHostPolicy;
 use reqwest::redirect::Policy;
 use std::sync::{Arc, Mutex};
 
 // WARN: Don't reuse this policy between the different requests. It will break the internal state.
 pub fn build_reqwest_redirect_policy(
     proxy: &Proxy,
+    host_policy: Arc<ResolvedHostPolicy>,
     initial_request_method: &HttpMethods,
 ) -> Policy {
     let proxy = proxy.clone();
@@ -28,6 +31,11 @@ pub fn build_reqwest_redirect_policy(
             if let Err(err) = result {
                 return attempt.error(err);
             }
+        }
+
+        // `reqwest` skips `Resolve::resolve` for IP-literal URLs, so inspect redirect IP literals synchronously here.
+        if let Err(err) = check_is_allowed_url_ip_literal(&host_policy, attempt.url()) {
+            return attempt.error(err);
         }
 
         let mut request_method_m = request_method.lock().unwrap();
