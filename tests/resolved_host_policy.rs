@@ -104,6 +104,19 @@ async fn test_from_config_hosts_resolves_hostnames_and_preserves_cidr_and_patter
         other => panic!("expected HostName, got {other:?}"),
     }
     assert!(matches!(&deny[1], ResolvedConfigHost::IpAddress(_)));
+
+    let expected_allowed = [IpAddr::from_str("203.0.113.10").unwrap()];
+    assert_eq!(
+        policy.resolved_ips_for_host("allowed.example.com"),
+        Some(expected_allowed.as_slice())
+    );
+    assert_eq!(
+        policy.resolved_ips_for_host("ALLOWED.EXAMPLE.COM."),
+        Some(expected_allowed.as_slice())
+    );
+    assert!(policy.resolved_ips_for_host("denied.example.com").is_some());
+    assert_eq!(policy.resolved_ips_for_host("sub.trusted.example.com"), None);
+    assert_eq!(policy.resolved_ips_for_host("unknown.example.com"), None);
 }
 
 #[rstest]
@@ -156,11 +169,13 @@ async fn test_from_config_hosts_deduplicates_case_insensitive_hostnames() {
     tokio::spawn(async move {
         let mut buf = [0u8; 512];
         while let Ok((len, peer)) = socket.recv_from(&mut buf).await {
-            let Ok(req) = Message::from_bytes(&buf[..len]) else {
-                continue;
+            let req = match Message::from_bytes(&buf[..len]) {
+                Ok(req) => req,
+                Err(_) => continue,
             };
-            let Some(query) = req.queries.first() else {
-                continue;
+            let query = match req.queries.first() {
+                Some(query) => query,
+                None => continue,
             };
             let key = query.name().to_ascii().trim_end_matches('.').to_ascii_lowercase();
             *counts_clone.lock().unwrap().entry(key).or_insert(0) += 1;

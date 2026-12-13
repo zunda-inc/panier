@@ -34,8 +34,12 @@ impl Resolve for PanierReqwestDnsResolver {
         let inner = self.inner.clone();
 
         Box::pin(async move {
-            let resolved_results = inner.resolver.lookup_ip(name.as_str()).await?;
-            let target_ips: Vec<IpAddr> = resolved_results.iter().collect();
+            // Reuse pre-resolved IPs for configured hostnames to avoid duplicate lookups and round-robin mismatches.
+            let target_ips: Vec<IpAddr> =
+                match inner.host_policy.resolved_ips_for_host(name.as_str()) {
+                    Some(pre_resolved_ips) => pre_resolved_ips.to_vec(),
+                    None => inner.resolver.lookup_ip(name.as_str()).await?.iter().collect(),
+                };
 
             // Trade-off: `name` is passed so matching `allow_hosts` wildcards can skip allow-list IP checks (while `deny_hosts` IPs still apply).
             check_is_allowed_ip_address_and_host(&inner.host_policy, name.as_str(), &target_ips)?;

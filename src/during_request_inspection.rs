@@ -60,12 +60,9 @@ pub fn check_is_allowed_url_ip_literal(
     host_policy: &ResolvedHostPolicy,
     url: &Url,
 ) -> Result<(), DuringRequestInspectionErrors> {
-    let Some(host_str) = url.host_str() else {
-        return Ok(());
-    };
-    let ip_address = match url.host() {
-        Some(Host::Ipv4(v4)) => IpAddr::V4(v4),
-        Some(Host::Ipv6(v6)) => IpAddr::V6(v6),
+    let (host_str, ip_address) = match (url.host_str(), url.host()) {
+        (Some(host_str), Some(Host::Ipv4(v4))) => (host_str, IpAddr::V4(v4)),
+        (Some(host_str), Some(Host::Ipv6(v6))) => (host_str, IpAddr::V6(v6)),
         _ => return Ok(()),
     };
 

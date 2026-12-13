@@ -92,6 +92,23 @@ impl ResolvedHostPolicy {
             deny_hosts: deny_hosts.map(|hosts| build_resolved_config_hosts(hosts, &resolved_ips)),
         })
     }
+
+    pub fn resolved_ips_for_host(&self, hostname: impl AsRef<str>) -> Option<&[IpAddr]> {
+        let hostname = hostname.as_ref();
+
+        self.allow_hosts
+            .iter()
+            .flatten()
+            .chain(self.deny_hosts.iter().flatten())
+            .find_map(|host| match host {
+                ResolvedConfigHost::HostName(resolved_host)
+                    if resolved_host.host().is_host_matches(hostname) =>
+                {
+                    Some(resolved_host.ip_addresses())
+                }
+                _ => None,
+            })
+    }
 }
 
 async fn resolve_unique_host_names(

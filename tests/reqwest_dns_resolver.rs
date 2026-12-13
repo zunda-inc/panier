@@ -256,3 +256,43 @@ async fn test_pre_resolved_hosts_prevent_toctou_across_resolve_calls() {
     ));
     assert_eq!(zone.lock().unwrap()["allowed-config.example.test"].1, 1);
 }
+
+#[tokio::test]
+async fn test_resolve_reuses_pre_resolved_ips_for_configured_host_without_second_lookup() {
+    let initial_ip = Ipv4Addr::new(203, 0, 113, 10);
+    let rotated_ip = Ipv4Addr::new(203, 0, 113, 99);
+    let zone: MockDnsZone = Arc::new(Mutex::new(HashMap::from([(
+        "cdn.example.test",
+        (initial_ip, 0),
+    )])));
+    let dns_resolver = build_test_dns_resolver(
+        &build_proxy_with_hosts(Some(vec!["cdn.example.test"]), Some(vec!["10.0.0.0/8"])),
+        spawn_mock_dns_server(zone.clone()).await,
+    )
+    .await;
+    assert_eq!(zone.lock().unwrap()["cdn.example.test"].1, 1);
+
+    // Even if authoritative DNS rotates IPs immediately after policy creation, resolving the configured host reuses the pre-resolved IP without querying DNS again.
+    zone.lock().unwrap().get_mut("cdn.example.test").unwrap().0 = rotated_ip;
+
+    let addrs: Vec<SocketAddr> = dns_resolver
+        .resolve(Name::from_str("CDN.EXAMPLE.TEST.").unwrap())
+        .await
+        .unwrap()
+        .collect();
+    assert_eq!(addrs, vec![SocketAddr::new(IpAddr::V4(initial_ip), 0)]);
+    assert_eq!(zone.lock().unwrap()["cdn.example.test"].1, 1);
+
+    // Pre-resolved IPs are still checked against `deny_hosts` rules.
+    let denied_pre_resolved = build_test_dns_resolver(
+        &build_proxy_with_hosts(Some(vec!["denied.example.com"]), Some(vec!["10.0.0.0/8"])),
+        build_offline_resolver(DEFAULT_HOSTS_CONF),
+    )
+    .await;
+    let err = resolve_err(&denied_pre_resolved, "denied.example.com").await;
+    assert!(matches!(
+        err.downcast_ref::<DuringRequestInspectionErrors>(),
+        Some(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address })
+            if *ip_address == IpAddr::from_str("10.0.0.5").unwrap()
+    ));
+}
