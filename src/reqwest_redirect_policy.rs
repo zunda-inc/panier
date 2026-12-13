@@ -38,6 +38,11 @@ pub fn build_reqwest_redirect_policy(
             return attempt.error(err);
         }
 
+        // URL userinfo filtering (`filter_request_url`) is intentionally omitted on redirects:
+        // `reqwest` only converts URL userinfo into `Authorization: Basic ...` in `RequestBuilder::new`
+        // for the initial request, whereas redirect hops (`tower_http::follow_redirect`) never synthesize
+        // an `Authorization` header from `Location` userinfo (and `Policy::custom` only exposes `&Url`).
+
         let mut request_method_m = request_method.lock().unwrap();
 
         match check_is_allowed_http_methods_during_redirect(

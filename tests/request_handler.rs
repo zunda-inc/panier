@@ -152,6 +152,18 @@ async fn spawn_mock_origin() -> u16 {
                 (StatusCode::OK, auth)
             }),
         )
+        .route(
+            "/redirect-with-userinfo",
+            get(move || async move {
+                (
+                    StatusCode::FOUND,
+                    [(
+                        header::LOCATION,
+                        format!("http://user:secret@allowed.example.test:{port}/echo-auth"),
+                    )],
+                )
+            }),
+        )
         .route("/no-content", get(|| async { StatusCode::NO_CONTENT }))
         .route(
             "/json-gzip-valid",
@@ -776,4 +788,17 @@ async fn test_proxy_filters_url_userinfo_according_to_authorization_header_polic
             "expected Basic auth from URL userinfo for profile `{allowed_profile}`"
         );
     }
+
+    // 5. Redirect `Location` with userinfo does not synthesize an `Authorization` header upstream.
+    let redir_userinfo_resp = client
+        .get(proxy_url(
+            panier_port,
+            "drop-auth",
+            &format!("http://redirect.example.test:{origin_port}/redirect-with-userinfo"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(redir_userinfo_resp.status(), StatusCode::OK);
+    assert_eq!(redir_userinfo_resp.text().await.unwrap(), "<none>");
 }
