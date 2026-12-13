@@ -1,6 +1,24 @@
 use crate::config_file::Proxy;
 use axum::http::HeaderMap;
 use reqwest::header;
+use url::Url;
+
+pub fn filter_request_url(proxy: &Proxy, url: &Url) -> Url {
+    let mut filtered_url = url.clone();
+
+    // `reqwest` converts URL userinfo (`user:pass@host`) into an `Authorization: Basic ...` header.
+    // Strip userinfo whenever `Authorization` would not pass request header filtering.
+    if !is_header_allowed(
+        header::AUTHORIZATION.as_str(),
+        &proxy.http_request_pass_headers,
+        &proxy.http_request_drop_headers,
+    ) {
+        let _ = filtered_url.set_username("");
+        let _ = filtered_url.set_password(None);
+    }
+
+    filtered_url
+}
 
 pub fn filter_request_headers(proxy: &Proxy, headers: &HeaderMap) -> HeaderMap {
     let mut headers = filter_headers(
@@ -31,24 +49,32 @@ fn filter_headers(
     let mut filtered = HeaderMap::new();
 
     for (name, value) in headers {
-        let is_dropped = match drop_headers {
-            Some(drop_headers) => drop_headers
-                .iter()
-                .any(|h| h.eq_ignore_ascii_case(name.as_str())),
-            None => false,
-        };
-
-        let is_passed = match pass_headers {
-            Some(pass_headers) => pass_headers
-                .iter()
-                .any(|h| h.eq_ignore_ascii_case(name.as_str())),
-            None => true,
-        };
-
-        if !is_dropped && is_passed {
+        if is_header_allowed(name.as_str(), pass_headers, drop_headers) {
             filtered.append(name.clone(), value.clone());
         }
     }
 
     filtered
+}
+
+fn is_header_allowed(
+    header_name: &str,
+    pass_headers: &Option<Vec<String>>,
+    drop_headers: &Option<Vec<String>>,
+) -> bool {
+    let is_dropped = match drop_headers {
+        Some(drop_headers) => drop_headers
+            .iter()
+            .any(|h| h.eq_ignore_ascii_case(header_name)),
+        None => false,
+    };
+
+    let is_passed = match pass_headers {
+        Some(pass_headers) => pass_headers
+            .iter()
+            .any(|h| h.eq_ignore_ascii_case(header_name)),
+        None => true,
+    };
+
+    !is_dropped && is_passed
 }

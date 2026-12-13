@@ -3,7 +3,9 @@ use crate::after_request_inspection::{
 };
 use crate::before_request_inspection::inspect_before_request;
 use crate::config_file::HttpMethods;
-use crate::during_request_filter::{filter_request_headers, filter_response_headers};
+use crate::during_request_filter::{
+    filter_request_headers, filter_request_url, filter_response_headers,
+};
 use crate::during_request_inspection::{
     DuringRequestInspectionErrors, check_is_allowed_url_ip_literal,
 };
@@ -109,7 +111,8 @@ pub async fn on_proxy_request(
         return map_during_request_inspection_error(&err);
     }
 
-    // prepare headers
+    // prepare url and headers
+    let filtered_url = filter_request_url(proxy, &query_params.req);
     let filtered_headers = filter_request_headers(proxy, &headers);
 
     // start request
@@ -153,7 +156,7 @@ pub async fn on_proxy_request(
     };
 
     let upstream_resp = match client
-        .request(method, query_params.req.as_str())
+        .request(method, filtered_url)
         .headers(filtered_headers)
         .body(upstream_req_body)
         .send()

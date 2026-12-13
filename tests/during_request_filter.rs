@@ -1,7 +1,10 @@
 use axum::http::{HeaderMap, HeaderName, HeaderValue, header};
 use panier::config_file::Proxy;
-use panier::during_request_filter::{filter_request_headers, filter_response_headers};
+use panier::during_request_filter::{
+    filter_request_headers, filter_request_url, filter_response_headers,
+};
 use rstest::rstest;
+use url::Url;
 
 fn build_headers(entries: &[(&str, &str)]) -> HeaderMap {
     let mut map = HeaderMap::new();
@@ -79,4 +82,89 @@ fn test_filter_response_headers_uses_response_config_and_preserves_multi_value_h
     assert_eq!(cookies, vec!["a=1", "b=2"]);
     assert!(!filtered.contains_key(header::SERVER));
     assert!(!filtered.contains_key("x-powered-by"));
+}
+
+#[rstest]
+#[case::both_none_preserves_userinfo(
+    None,
+    None,
+    "https://user:secret@api.example.com:8443/v1/items?a=1#frag",
+    "https://user:secret@api.example.com:8443/v1/items?a=1#frag"
+)]
+#[case::drop_unrelated_header_preserves_userinfo(
+    None,
+    Some(vec!["X-Custom"]),
+    "https://user:secret@api.example.com/v1",
+    "https://user:secret@api.example.com/v1"
+)]
+#[case::pass_including_authorization_preserves_userinfo(
+    Some(vec!["Accept", "authorization"]),
+    None,
+    "https://user:secret@api.example.com/v1",
+    "https://user:secret@api.example.com/v1"
+)]
+#[case::drop_authorization_strips_userinfo_case_insensitively(
+    None,
+    Some(vec!["Authorization"]),
+    "https://user:secret@api.example.com:8443/v1/items?a=1#frag",
+    "https://api.example.com:8443/v1/items?a=1#frag"
+)]
+#[case::pass_excluding_authorization_strips_userinfo(
+    Some(vec!["Accept"]),
+    None,
+    "https://user:secret@api.example.com/v1/items?a=1",
+    "https://api.example.com/v1/items?a=1"
+)]
+#[case::empty_pass_list_strips_userinfo(
+    Some(vec![]),
+    None,
+    "https://user:secret@api.example.com/v1",
+    "https://api.example.com/v1"
+)]
+#[case::drop_takes_precedence_over_pass_for_userinfo(
+    Some(vec!["Accept", "Authorization"]),
+    Some(vec!["AUTHORIZATION"]),
+    "https://user:secret@api.example.com/v1",
+    "https://api.example.com/v1"
+)]
+#[case::username_only_stripped_when_authorization_blocked(
+    None,
+    Some(vec!["authorization"]),
+    "http://user@api.example.com/path",
+    "http://api.example.com/path"
+)]
+#[case::password_only_stripped_when_authorization_blocked(
+    None,
+    Some(vec!["authorization"]),
+    "http://:secret@api.example.com/path",
+    "http://api.example.com/path"
+)]
+#[case::non_utf8_percent_encoded_userinfo_stripped_when_authorization_blocked(
+    None,
+    Some(vec!["authorization"]),
+    "http://%FF:%FE@api.example.com/path",
+    "http://api.example.com/path"
+)]
+#[case::url_without_userinfo_unchanged(
+    None,
+    Some(vec!["Authorization"]),
+    "https://api.example.com/v1?email=user@example.com",
+    "https://api.example.com/v1?email=user@example.com"
+)]
+fn test_filter_request_url(
+    #[case] pass_headers: Option<Vec<&str>>,
+    #[case] drop_headers: Option<Vec<&str>>,
+    #[case] raw_url: &str,
+    #[case] expected_url: &str,
+) {
+    let mut proxy = Proxy::new();
+    proxy.http_request_pass_headers =
+        pass_headers.map(|list| list.into_iter().map(String::from).collect());
+    proxy.http_request_drop_headers =
+        drop_headers.map(|list| list.into_iter().map(String::from).collect());
+
+    let input = Url::parse(raw_url).unwrap();
+    let expected = Url::parse(expected_url).unwrap();
+
+    assert_eq!(filter_request_url(&proxy, &input), expected);
 }
