@@ -4,19 +4,9 @@
 
 ---
 
-## 1. 重大なバグ・セキュリティ上の問題（SSRF / 認可バイパス / 機能不全）
+## 1. HTTP プロトコル・コンテンツ検証・DNS のバグ
 
-### 1.1 URL の userinfo (`http://user:pass@host/`) による `http_request_drop_headers` / `http_request_pass_headers` のバイパス
-- **該当箇所**:
-  - `src/server.rs` (`build_router`) → `src/request_handler.rs` (`on_proxy_request`)
-- **問題の詳細**:
-  - `http_request_drop_headers: ["Authorization"]` や `http_request_pass_headers` で `Authorization` を遮断していても、`?req=https://user:secret@api.example.com/` のように URL に認証情報を含めると、ヘッダフィルタ処理後の `client.request(..., query_params.req.as_str())` で `reqwest` が自動的に `Authorization: Basic ...` ヘッダを生成して上流へ送信してしまう。
-
----
-
-## 2. HTTP プロトコル・コンテンツ検証・DNS のバグ
-
-### 2.1 Hop-by-hop ヘッダが除去されないため、HTTP/2 上流への通信失敗や認証情報漏洩が起きる
+### 1.1 Hop-by-hop ヘッダが除去されないため、HTTP/2 上流への通信失敗や認証情報漏洩が起きる
 - **該当箇所**:
   - `src/request_handler.rs` (`on_proxy_request`) → `src/during_request_filter.rs` (`filter_request_headers` / `filter_response_headers` → `filter_headers`)
 - **問題の詳細**（RFC 9110 §7.6.1 / RFC 9113 §8.2.2）:
@@ -24,13 +14,13 @@
   - **実害1（HTTP/2 通信エラー）**: 一般的な HTTP/1.1 クライアントが `Connection: keep-alive` や `Transfer-Encoding: chunked` を付与して `panier` にリクエストし、上流の `https://` サーバーと `reqwest` が HTTP/2 (ALPN) で接続すると、`h2` クライアントが connection-specific header 違反としてエラーにし `502 Bad Gateway` になる。
   - **実害2（情報漏洩・誤動作）**: プロキシ宛ての `Proxy-Authorization` が上流オリジンへ漏洩するほか、`Connection: close` 等も上流／下流へそのまま透過する。
 
-### 2.2 `http_response_validate_content` 有効かつ `http_response_size_limit` 未設定時のメモリ枯渇（Decompression Bomb / OOM）
+### 1.2 `http_response_validate_content` 有効かつ `http_response_size_limit` 未設定時のメモリ枯渇（Decompression Bomb / OOM）
 - **該当箇所**:
   - `src/server.rs` (`build_router`) → `src/request_handler.rs` (`on_proxy_request`)
 - **問題の詳細**:
   - コンテンツ検証が有効な場合は `gzip` / `brotli` / `zstd` / `deflate` 自動展開を有効化したうえで、`http_response_size_limit: None` だと `upstream_body.collect().await` で**サイズ上限なしに展開後ボディ全体をメモリ上にバッファリング**する。数 KB の圧縮爆弾（gzip bomb 等）で容易に OOM クラッシュする。
 
-### 2.3 コンテンツ検証（JSON / XML）の複数の判定バグ・考慮漏れ
+### 1.3 コンテンツ検証（JSON / XML）の複数の判定バグ・考慮漏れ
 - **該当箇所**:
   - `src/request_handler.rs` (`on_proxy_request`) → `src/after_request_inspection.rs` (`validate_response_content` → `validate_json`) → `src/json_depth_visitor.rs` (`JsonDepthVisitor`)
   - `src/request_handler.rs` (`on_proxy_request`) → `src/after_request_inspection.rs` (`validate_response_content` → `validate_xml`)
@@ -41,7 +31,7 @@
   4. **`Content-Type` ヘッダを一切検証していない**: 上流が `Content-Type: text/html` で `"<script>alert(1)</script>"`（JSON 文字列として妥当）や `<html...><script>...</script></html>`（XML として妥当）を返しても検証を通過し、`Content-Type: text/html` のままクライアントへ返却される。
   5. **上流のエラー応答（`401`/`404`/`500` 等のプレーンテキストや空ボディ）や `205 Reset Content` も一律 `502` に潰れる**: `has_no_message_body`（`HEAD`, `1xx`, `204`, `304`）以外のステータスでは空ボディやテキストエラー応答も JSON/XML パースにかけられ、上流のステータスコードが失われて `502 Bad Gateway` になる。
 
-### 2.4 設定内のホスト名が 1 つでも名前解決失敗（`NXDomain` 等）すると全通信が `502` になり、デュアルスタック環境でも誤拒否が起きる
+### 1.4 設定内のホスト名が 1 つでも名前解決失敗（`NXDomain` 等）すると全通信が `502` になり、デュアルスタック環境でも誤拒否が起きる
 - **該当箇所**:
   - `src/request_handler.rs` (`on_proxy_request`) → `src/resolved_host_policy.rs` (`ResolvedHostPolicy::from_config_hosts` → `ResolvedConfigHostName::resolve`)
   - `src/request_handler.rs` (`on_proxy_request`) → `src/reqwest_dns_resolver.rs` (`PanierReqwestDnsResolver::resolve`) → `src/during_request_inspection.rs` (`check_is_allowed_ip_address_and_host` → `is_ip_matched_in_config_hosts`)
@@ -51,9 +41,9 @@
 
 ---
 
-## 3. パフォーマンス・運用・インターフェース上の考慮漏れ
+## 2. パフォーマンス・運用・インターフェース上の考慮漏れ
 
-### 3.1 リクエストごとの `reqwest::Client` 生成とタイムアウト未設定（DoS / リソース枯渇リスク）
+### 2.1 リクエストごとの `reqwest::Client` 生成とタイムアウト未設定（DoS / リソース枯渇リスク）
 - **該当箇所**:
   - `src/server.rs` (`start_server` → `build_router`) → `src/request_handler.rs` (`on_proxy_request`)
   - `src/request_handler.rs` (`on_proxy_request`) → `src/inspection_http_errors.rs` (`map_upstream_reqwest_error`)
@@ -61,13 +51,13 @@
   - 毎リクエスト `reqwest::Client::builder()...build()` を呼んでいるため、リクエストごとに OS/TLS 証明書ベリファイアの初期化と新規コネクションプール作成が走り、上流への Keep-Alive 再利用が一切効かず高負荷時にソケット／エフェメラルポート枯渇を招く。
   - また `connect_timeout` / `timeout` / `read_timeout` が一切設定されていないため、上流が応答を返さないまま接続を維持すると永久に待機し続ける（`map_upstream_reqwest_error` の `GATEWAY_TIMEOUT` 分岐も実質機能しない）。
 
-### 3.2 `http_request_pass_headers` 設定時に固定長リクエストが強制的に `Transfer-Encoding: chunked` 化される
+### 2.2 `http_request_pass_headers` 設定時に固定長リクエストが強制的に `Transfer-Encoding: chunked` 化される
 - **該当箇所**:
   - `src/request_handler.rs` (`on_proxy_request`) → `src/during_request_filter.rs` (`filter_request_headers` → `filter_headers`)
 - **問題の詳細**:
   - `tests/config_file.rs` の設定例のように `http_request_pass_headers: ["Accept", "Content-Type"]` を設定すると `Content-Length` が落とされ、ボディも常に `Body::wrap_stream` でストリーム化されるため、固定長 `POST` / `PUT` がすべて `Transfer-Encoding: chunked` に変換される。`Content-Length` 必須の上流 API（S3 等）が `411 Length Required` で失敗する。
 
-### 3.3 クライアントへのエラーレスポンスによる内部情報漏洩（内部 DNS オラクル）
+### 2.3 クライアントへのエラーレスポンスによる内部情報漏洩（内部 DNS オラクル）
 - **該当箇所**:
   - `src/request_handler.rs` (`on_proxy_request`) → `src/resolved_host_policy.rs` (`ResolvedHostPolicy::from_config_hosts`) / `src/during_request_inspection.rs` (`check_is_allowed_ip_address_and_host` / `check_is_allowed_url_ip_literal`)
   - `src/request_handler.rs` (`on_proxy_request`) → `src/inspection_http_errors.rs` (`map_resolved_host_policy_error` / `map_during_request_inspection_error` / `map_upstream_reqwest_error`)
@@ -75,7 +65,7 @@
   - `IPAddressNotAllowed` が解決後の内部 IP アドレス（`"IP address 10.0.0.5 is not allowed"`）をそのままレスポンス JSON に含めるため、内部ホスト名の IP を特定するオラクルとして悪用できる。
   - `FailedToLookupHost` も設定ファイル内の非公開ホスト名や内部リゾルバエラー詳細を外部クライアントへ露出する。
 
-### 3.4 その他の細かな考慮漏れ
+### 2.4 その他の細かな考慮漏れ
 - **アクセスログ／エラーログ未出力 & `--check-config` の出力抑制**:
   - 該当箇所: `src/main.rs` (`main`) → `src/logger.rs` (`set_loglevel_by_config`)、`src/server.rs` (`start_server` → `build_router`) → `src/request_handler.rs` (`on_proxy_request`)
   - `src/config_file.rs` に `log_level` 設定があるにもかかわらず、`src/main.rs` 以外のサーバー・ハンドラ・検査処理にログ出力が 1 箇所もない。

@@ -141,6 +141,17 @@ async fn spawn_mock_origin() -> u16 {
                 )
             }),
         )
+        .route(
+            "/echo-auth",
+            get(|headers: HeaderMap| async move {
+                let auth = headers
+                    .get(header::AUTHORIZATION)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("<none>")
+                    .to_string();
+                (StatusCode::OK, auth)
+            }),
+        )
         .route("/no-content", get(|| async { StatusCode::NO_CONTENT }))
         .route(
             "/json-gzip-valid",
@@ -678,4 +689,91 @@ async fn test_proxy_enforces_after_request_status_size_and_content_validation() 
         Err(err) => Err(err),
     };
     assert!(chunked_stream_outcome.is_err());
+}
+
+#[tokio::test]
+async fn test_proxy_filters_url_userinfo_according_to_authorization_header_policy() {
+    let origin_port = spawn_mock_origin().await;
+
+    let base_proxy = build_proxy_with_hosts(Some(vec!["*.example.test"]), Some(vec!["10.0.0.0/8"]));
+
+    let mut drop_auth_proxy = base_proxy.clone();
+    drop_auth_proxy.http_request_drop_headers = Some(vec!["Authorization".to_string()]);
+
+    let mut pass_without_auth_proxy = base_proxy.clone();
+    pass_without_auth_proxy.http_request_pass_headers = Some(vec!["Accept".to_string()]);
+
+    let mut pass_with_auth_proxy = base_proxy.clone();
+    pass_with_auth_proxy.http_request_pass_headers =
+        Some(vec!["Accept".to_string(), "Authorization".to_string()]);
+
+    let mut pass_and_drop_auth_proxy = pass_with_auth_proxy.clone();
+    pass_and_drop_auth_proxy.http_request_drop_headers = Some(vec!["authorization".to_string()]);
+
+    let panier_port = spawn_panier_server(HashMap::from([
+        ("allow-all".to_string(), base_proxy),
+        ("drop-auth".to_string(), drop_auth_proxy),
+        ("pass-no-auth".to_string(), pass_without_auth_proxy),
+        ("pass-with-auth".to_string(), pass_with_auth_proxy),
+        ("pass-and-drop-auth".to_string(), pass_and_drop_auth_proxy),
+    ]))
+    .await;
+    let client = reqwest::Client::new();
+    let target_with_userinfo =
+        format!("http://user:secret@allowed.example.test:{origin_port}/echo-auth");
+
+    // 1. `http_request_drop_headers: ["Authorization"]` strips URL userinfo so `reqwest` does not synthesize Basic auth.
+    let drop_resp = client
+        .get(proxy_url(panier_port, "drop-auth", &target_with_userinfo))
+        .header(header::AUTHORIZATION, "Bearer client-token")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(drop_resp.status(), StatusCode::OK);
+    assert_eq!(drop_resp.text().await.unwrap(), "<none>");
+
+    // 2. `http_request_pass_headers` excluding `Authorization` also strips URL userinfo.
+    let pass_no_auth_resp = client
+        .get(proxy_url(
+            panier_port,
+            "pass-no-auth",
+            &target_with_userinfo,
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(pass_no_auth_resp.status(), StatusCode::OK);
+    assert_eq!(pass_no_auth_resp.text().await.unwrap(), "<none>");
+
+    // 3. `http_request_drop_headers` takes precedence over `http_request_pass_headers`.
+    let pass_and_drop_resp = client
+        .get(proxy_url(
+            panier_port,
+            "pass-and-drop-auth",
+            &target_with_userinfo,
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(pass_and_drop_resp.status(), StatusCode::OK);
+    assert_eq!(pass_and_drop_resp.text().await.unwrap(), "<none>");
+
+    // 4. When `Authorization` is allowed (default or explicitly in `http_request_pass_headers`), URL userinfo is preserved.
+    for allowed_profile in ["allow-all", "pass-with-auth"] {
+        let allowed_resp = client
+            .get(proxy_url(
+                panier_port,
+                allowed_profile,
+                &target_with_userinfo,
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(allowed_resp.status(), StatusCode::OK);
+        assert_eq!(
+            allowed_resp.text().await.unwrap(),
+            "Basic dXNlcjpzZWNyZXQ=",
+            "expected Basic auth from URL userinfo for profile `{allowed_profile}`"
+        );
+    }
 }
