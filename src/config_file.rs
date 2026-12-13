@@ -41,8 +41,10 @@ pub struct Proxy {
     /// Denied destination port numbers.
     pub deny_ports: Option<Vec<u16>>,
     /// Denied destination hosts, wildcard patterns, or CIDR ranges.
+    /// Trade-off: Wildcard patterns match hostnames only and cannot block other hosts resolving to the same IP.
     pub deny_hosts: Option<Vec<ConfigHost>>,
     /// Allowed destination hosts, wildcard patterns, or CIDR ranges.
+    /// Trade-off: Wildcard patterns skip allow-list IP verification after DNS resolution; pair with `deny_hosts` CIDRs to block private IPs.
     pub allow_hosts: Option<Vec<ConfigHost>>,
     /// Allowed HTTP request methods.
     pub http_allow_methods: Option<Vec<HttpMethods>>,

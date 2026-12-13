@@ -1,5 +1,5 @@
 use crate::config_file::Proxy;
-use crate::during_request_inspection::check_is_allowed_ip_address;
+use crate::during_request_inspection::check_is_allowed_ip_address_and_host;
 use hickory_resolver::Resolver;
 use hickory_resolver::lookup_ip::LookupIp;
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
@@ -42,8 +42,10 @@ impl Resolve for PanierReqwestDnsResolver {
 
             {
                 let mut resolved_hosts = inner.resolved_hosts.lock().await;
-                check_is_allowed_ip_address(
+                // Trade-off: `name` is passed so matching `allow_hosts` wildcards can skip allow-list IP checks (while `deny_hosts` IPs still apply).
+                check_is_allowed_ip_address_and_host(
                     &inner.proxy,
+                    name.as_str(),
                     &resolved_results,
                     &inner.resolver,
                     &mut resolved_hosts,

@@ -16,6 +16,8 @@ use thiserror::Error;
 pub enum DuringRequestInspectionErrors {
     #[error("IP address {ip_address} is not allowed")]
     IPAddressNotAllowed { ip_address: IpAddr },
+    #[error("Hostname {hostname} is not allowed")]
+    HostnameNotAllowed { hostname: String },
     #[error("Failed to lookup host {host}. Inner error: {inner_error}")]
     FailedToLookupHost { host: String, inner_error: NetError },
     #[error("Redirect count exceeds maximum allowed redirects {max_redirects}")]
@@ -24,12 +26,14 @@ pub enum DuringRequestInspectionErrors {
     RequestBodyLimitExceeded { max_size_bytes: u64 },
 }
 
-pub async fn check_is_allowed_ip_address(
+pub async fn check_is_allowed_ip_address_and_host(
     proxy: &Proxy,
+    hostname: impl Into<String>,
     target_resolved_results: &LookupIp,
     resolver: &Resolver<TokioRuntimeProvider>,
     resolved_hosts: &mut HashMap<String, LookupIp>,
 ) -> Result<(), DuringRequestInspectionErrors> {
+    let hostname = hostname.into();
     let allow_hosts = &proxy.allow_hosts;
     let deny_hosts = &proxy.deny_hosts;
 
@@ -53,6 +57,13 @@ pub async fn check_is_allowed_ip_address(
     }
 
     if let Some(deny_hosts) = deny_hosts {
+        // Trade-off: Wildcard patterns cannot be pre-resolved to IPs, so `deny_hosts` patterns match only the hostname string.
+        if is_hostname_pattern_matched_in_config_hosts(&hostname, deny_hosts) {
+            return Err(DuringRequestInspectionErrors::HostnameNotAllowed {
+                hostname: hostname.clone(),
+            });
+        }
+
         for ip_address in target_resolved_results.iter() {
             if is_ip_matched_in_config_hosts(ip_address, deny_hosts, resolved_hosts) {
                 return Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address });
@@ -61,6 +72,11 @@ pub async fn check_is_allowed_ip_address(
     }
 
     if let Some(allow_hosts) = allow_hosts {
+        // Trade-off: Matching an `allow_hosts` wildcard skips allow-list IP verification; pair with `deny_hosts` CIDRs to block private IPs.
+        if is_hostname_pattern_matched_in_config_hosts(&hostname, allow_hosts) {
+            return Ok(());
+        }
+
         for ip_address in target_resolved_results.iter() {
             if !is_ip_matched_in_config_hosts(ip_address, allow_hosts, resolved_hosts) {
                 return Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address });
@@ -114,8 +130,20 @@ fn is_ip_matched_in_config_hosts(
                     .iter()
                     .any(|resolved_ip| resolved_ip.to_canonical() == ip_address.to_canonical())
             }),
-        // Won't check host name pattern on this phase(Should be checked on before_request_inspection and during redirect)
+        // Trade-off: Wildcard patterns cannot be pre-resolved to IPs and are matched by hostname only via `is_hostname_pattern_matched_in_config_hosts`.
         ConfigHost::HostNamePattern(_) => false,
+    })
+}
+
+fn is_hostname_pattern_matched_in_config_hosts(
+    hostname: &str,
+    config_hosts: &[ConfigHost],
+) -> bool {
+    config_hosts.iter().any(|config_host| match config_host {
+        ConfigHost::HostNamePattern(config_host_name_pattern) => {
+            config_host_name_pattern.is_host_name_pattern_matches(hostname)
+        }
+        _ => false,
     })
 }
 

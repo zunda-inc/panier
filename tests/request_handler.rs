@@ -184,10 +184,7 @@ fn proxy_url(panier_port: u16, proxy_name: &str, target_url: &str) -> url::Url {
 async fn test_proxy_forwards_streaming_body_and_filters_headers() {
     let origin_port = spawn_mock_origin().await;
 
-    let mut proxy = build_proxy_with_hosts(
-        Some(vec!["*.example.test", "127.0.0.1"]),
-        Some(vec!["10.0.0.0/8"]),
-    );
+    let mut proxy = build_proxy_with_hosts(Some(vec!["*.example.test"]), Some(vec!["10.0.0.0/8"]));
     proxy.http_request_drop_headers = Some(vec!["x-drop".to_string()]);
     proxy.http_response_drop_headers = Some(vec!["x-upstream-drop".to_string()]);
     proxy.http_request_size_limit = Some(ByteSize::b(32));
@@ -225,6 +222,18 @@ async fn test_proxy_forwards_streaming_body_and_filters_headers() {
         .unwrap();
     assert_eq!(fixed_resp.status(), StatusCode::OK);
     assert_eq!(fixed_resp.bytes().await.unwrap().as_ref(), b"fixed payload");
+
+    // Wildcard allow_hosts (`*.example.test`) must still respect deny_hosts (`10.0.0.0/8`).
+    let denied_by_ip_resp = client
+        .get(proxy_url(
+            panier_port,
+            "default",
+            &format!("http://denied-dns.example.test:{origin_port}/json-valid"),
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied_by_ip_resp.status(), StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]
