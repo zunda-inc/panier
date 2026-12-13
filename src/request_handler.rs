@@ -119,8 +119,6 @@ pub async fn on_proxy_request(
     // prepare url and headers
     let filtered_url = filter_request_url(proxy, &query_params.req);
     let mut filtered_headers = filter_request_headers(proxy, &headers);
-    // Preserve exact fixed-length framing from the parsed request body regardless of `http_request_pass_headers`.
-    filtered_headers.remove(header::CONTENT_LENGTH);
     if !body.is_end_stream()
         && let Some(exact_len) = body.size_hint().exact()
     {
@@ -128,8 +126,6 @@ pub async fn on_proxy_request(
     }
 
     // start request
-    // Trade-off: Build a fresh client per request instead of pooling across requests,
-    // keeping direct per-request DNS/redirect policy wiring and fresh IP verification.
     let should_decompress = proxy.http_response_validate_content.is_some();
     let client = reqwest::Client::builder()
         .dns_resolver(PanierReqwestDnsResolver::new(

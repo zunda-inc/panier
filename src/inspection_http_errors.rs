@@ -82,20 +82,19 @@ pub fn map_resolved_host_policy_error(err: &ResolvedHostPolicyError) -> Response
 }
 
 pub fn map_during_request_inspection_error(err: &DuringRequestInspectionErrors) -> Response {
-    let (status_code, message) = match err {
-        DuringRequestInspectionErrors::IPAddressNotAllowed { .. } => (
-            StatusCode::FORBIDDEN,
-            "IP address is not allowed".to_string(),
-        ),
-        DuringRequestInspectionErrors::HostnameNotAllowed { .. } => {
-            (StatusCode::FORBIDDEN, err.to_string())
-        }
+    let status_code = match err {
+        DuringRequestInspectionErrors::IPAddressNotAllowed { .. }
+        | DuringRequestInspectionErrors::HostnameNotAllowed { .. } => StatusCode::FORBIDDEN,
         DuringRequestInspectionErrors::RequestBodyLimitExceeded { .. } => {
-            (StatusCode::PAYLOAD_TOO_LARGE, err.to_string())
+            StatusCode::PAYLOAD_TOO_LARGE
         }
-        DuringRequestInspectionErrors::MaxRedirectsExceeded { .. } => {
-            (StatusCode::BAD_GATEWAY, err.to_string())
+        DuringRequestInspectionErrors::MaxRedirectsExceeded { .. } => StatusCode::BAD_GATEWAY,
+    };
+    let message = match err {
+        DuringRequestInspectionErrors::IPAddressNotAllowed { .. } => {
+            "IP address is not allowed".to_string()
         }
+        _ => err.to_string(),
     };
 
     (status_code, Json(PanierHttpJsonError::new(Some(message)))).into_response()

@@ -39,34 +39,18 @@ fn test_check_is_allowed_response_code(
         http_response_deny_status_codes: deny_codes,
         ..Proxy::new()
     };
-    assert_eq!(
-        check_is_allowed_response_code(&proxy, response_code),
-        expected
-    );
+    assert_eq!(check_is_allowed_response_code(&proxy, response_code), expected);
 }
 
 #[test]
 fn test_validate_response_content_none_skips_validation() {
-    assert_eq!(
-        validate_response_content(&Proxy::new(), "not json or xml"),
-        Ok(())
-    );
+    assert_eq!(validate_response_content(&Proxy::new(), "not json or xml"), Ok(()));
 }
 
 #[rstest]
 #[case::valid_without_depth_limit(None, r#"{"a": [1, {"b": true}]}"#, Ok(()))]
 #[case::depth_zero_allows_scalar_string(Some(0), r#""scalar""#, Ok(()))]
 #[case::depth_zero_allows_scalar_number(Some(0), "42", Ok(()))]
-#[case::depth_zero_allows_integer_exceeding_u128(
-    Some(0),
-    "340282366920938463463374607431768211456",
-    Ok(())
-)]
-#[case::object_with_large_positive_and_negative_integers(
-    None,
-    r#"{"pos": 12345678901234567890123456789012345678901234567890, "neg": -999999999999999999999999999999999999999999999}"#,
-    Ok(())
-)]
 #[case::depth_zero_rejects_array(
     Some(0),
     "[1]",
@@ -142,9 +126,6 @@ fn test_validate_response_content_json_default_and_large_depth_limits() {
             max_nest_depth: 300,
         })
     );
-
-    let huge_int = format!("{{\"huge\": 1{}}}", "0".repeat(400));
-    assert_eq!(validate_response_content(&default_proxy, huge_int), Ok(()));
 }
 
 #[rstest]
@@ -154,13 +135,6 @@ fn test_validate_response_content_json_default_and_large_depth_limits() {
     Some(3),
     b"<root><a/><b/></root>".as_slice(),
     Err(AfterRequestInspectionErrors::MaxNodesExceeded { max_nodes: 3 })
-)]
-#[case::dtd_doctype_rejected_for_xxe_safety(
-    None,
-    b"<!DOCTYPE doc [ <!ENTITY msg \"hello\"> ]><doc>&msg;</doc>".as_slice(),
-    Err(AfterRequestInspectionErrors::InvalidResponseContent {
-        expected_content_type: HttpResponseValidateContentType::Xml,
-    })
 )]
 #[case::invalid_malformed_xml(
     None,

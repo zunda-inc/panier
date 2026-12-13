@@ -9,7 +9,7 @@ use std::collections::HashMap;
 #[derive(Clone, Deserialize, Debug, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct PanierConfig {
-    /// Named proxy profiles keyed by proxy name (must be a single URL path segment for `/proxy/{proxy_name}`).
+    /// Named proxy profiles keyed by proxy name.
     pub proxies: HashMap<String, Proxy>,
     /// Address and port the server listens on.
     pub listen: ListenAddress,
@@ -48,7 +48,7 @@ pub struct Proxy {
     pub http_deny_methods: Option<Vec<HttpMethods>>,
     /// Maximum allowed HTTP request body size.
     pub http_request_size_limit: Option<ByteSize>,
-    /// Maximum number of HTTP redirects followed by the proxy. Default is 10 (`0` rejects any `3xx` redirect with `502`).
+    /// Maximum number of HTTP redirects to follow. Default is 10.
     pub http_max_redirects: u32,
     /// Request header names explicitly forwarded to the upstream.
     pub http_request_pass_headers: Option<Vec<String>>,
@@ -60,7 +60,7 @@ pub struct Proxy {
     pub http_response_deny_status_codes: Option<Vec<u16>>,
     /// Maximum allowed upstream HTTP response body size.
     pub http_response_size_limit: Option<ByteSize>,
-    /// Content validation settings for `2xx` upstream HTTP response bodies.
+    /// Content validation settings for the upstream HTTP response body.
     pub http_response_validate_content: Option<HttpResponseValidateContent>,
     /// Response header names explicitly forwarded to the client.
     pub http_response_pass_headers: Option<Vec<String>>,
@@ -99,7 +99,7 @@ impl Proxy {
     }
 }
 
-/// Content validation rules for a `2xx` HTTP response body (validates body payload only, independent of `Content-Type`).
+/// Content validation rules for an HTTP response body.
 #[derive(Clone, Deserialize, Debug, PartialEq)]
 #[serde(tag = "content_type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum HttpResponseValidateContent {
@@ -109,9 +109,8 @@ pub enum HttpResponseValidateContent {
         max_nest_depth: Option<u32>,
     },
     // content_type: xml
-    // Specification: Only UTF-8 XML without `<!DOCTYPE ...>` DTDs is accepted (preventing XXE / Billion Laughs).
     Xml {
-        /// Maximum allowed number of nodes in XML data (including the implicit document root node).
+        /// Maximum allowed number of nodes in XML data.
         max_nodes: Option<u32>,
     },
 }

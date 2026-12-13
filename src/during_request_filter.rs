@@ -75,9 +75,9 @@ fn is_hop_by_hop_header(lowercase_name: &str, headers: &HeaderMap) -> bool {
     ) || headers
         .get_all(header::CONNECTION)
         .iter()
-        .flat_map(|val| val.as_bytes().split(|&b| b == b','))
-        .filter_map(|token| std::str::from_utf8(token.trim_ascii()).ok())
-        .any(|token| token.eq_ignore_ascii_case(lowercase_name))
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|s| s.split(','))
+        .any(|t| t.trim().eq_ignore_ascii_case(lowercase_name))
 }
 
 fn is_header_allowed(
