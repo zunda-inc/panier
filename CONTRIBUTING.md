@@ -1,6 +1,6 @@
 # Contributing to panier
 
-Thank you for your interest in kagami. We welcome all kinds of contributions, including bug reports, documentation improvements, and feature proposals and implementations.
+Thank you for your interest in panier. We welcome all kinds of contributions, including bug reports, documentation improvements, and feature proposals and implementations.
 
 ## Before you start
 

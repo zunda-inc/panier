@@ -2,9 +2,13 @@ mod common;
 
 use common::{build_lookup_ip, build_offline_resolver, build_proxy_with_hosts};
 use hickory_resolver::net::NetError;
+use panier::before_request_inspection::BeforeRequestInspectionErrors;
+use panier::config_file::{HttpMethods, Proxy};
 use panier::during_request_inspection::{
-    DuringRequestInspectionErrors, check_is_allowed_ip_address,
+    DuringRequestInspectionErrors, check_is_allowed_http_methods_during_redirect,
+    check_is_allowed_ip_address,
 };
+use reqwest::StatusCode;
 use rstest::rstest;
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -66,6 +70,18 @@ const DEFAULT_HOSTS_CONF: &str = "\
     vec!["192.168.10.20"],
     Err("192.168.10.20")
 )]
+#[case::deny_ipv4_cidr_blocks_ipv4_mapped_ipv6_resolved_ip(
+    None,
+    Some(vec!["10.0.0.0/8"]),
+    vec!["::ffff:10.0.0.5"],
+    Err("::ffff:10.0.0.5")
+)]
+#[case::deny_hostname_blocks_ipv4_mapped_ipv6_resolved_ip(
+    None,
+    Some(vec!["denied.example.com"]),
+    vec!["::ffff:192.168.10.20"],
+    Err("::ffff:192.168.10.20")
+)]
 #[tokio::test]
 async fn test_check_is_allowed_ip_address(
     #[case] allow_hosts: Option<Vec<&str>>,
@@ -118,7 +134,7 @@ async fn test_check_is_allowed_ip_address_populates_resolved_hosts_for_allow_and
 
 #[tokio::test]
 async fn test_check_is_allowed_ip_address_reuses_cached_resolved_hosts_without_re_resolving() {
-    let proxy = build_proxy_with_hosts(Some(vec!["cached.example.com"]), None);
+    let proxy = build_proxy_with_hosts(Some(vec!["Cached.EXAMPLE.com"]), None);
     let empty_resolver = build_offline_resolver("");
     let mut resolved_hosts = HashMap::from([(
         "cached.example.com".to_string(),
@@ -189,5 +205,139 @@ fn test_during_request_inspection_errors_display() {
         lookup_failed
             .to_string()
             .starts_with("Failed to lookup host unreachable.example.com. Inner error: ")
+    );
+}
+
+#[rstest]
+#[case::post_301_rewrites_to_get_and_blocks_when_get_disallowed(
+    Some(vec![HttpMethods::POST]),
+    None,
+    HttpMethods::POST,
+    StatusCode::MOVED_PERMANENTLY,
+    Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
+        requested_method: HttpMethods::GET,
+    })
+)]
+#[case::post_302_rewrites_to_get_and_blocks_when_get_denied(
+    None,
+    Some(vec![HttpMethods::GET]),
+    HttpMethods::POST,
+    StatusCode::FOUND,
+    Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
+        requested_method: HttpMethods::GET,
+    })
+)]
+#[case::post_302_rewrites_to_get_and_allows_when_get_allowed(
+    Some(vec![HttpMethods::POST, HttpMethods::GET]),
+    None,
+    HttpMethods::POST,
+    StatusCode::FOUND,
+    Ok(HttpMethods::GET)
+)]
+#[case::put_301_keeps_put(
+    Some(vec![HttpMethods::PUT]),
+    None,
+    HttpMethods::PUT,
+    StatusCode::MOVED_PERMANENTLY,
+    Ok(HttpMethods::PUT)
+)]
+#[case::put_302_keeps_put(
+    Some(vec![HttpMethods::PUT]),
+    None,
+    HttpMethods::PUT,
+    StatusCode::FOUND,
+    Ok(HttpMethods::PUT)
+)]
+#[case::post_303_rewrites_to_get(
+    Some(vec![HttpMethods::POST]),
+    None,
+    HttpMethods::POST,
+    StatusCode::SEE_OTHER,
+    Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
+        requested_method: HttpMethods::GET,
+    })
+)]
+#[case::put_303_rewrites_to_get(
+    Some(vec![HttpMethods::PUT]),
+    None,
+    HttpMethods::PUT,
+    StatusCode::SEE_OTHER,
+    Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
+        requested_method: HttpMethods::GET,
+    })
+)]
+#[case::delete_303_rewrites_to_get(
+    Some(vec![HttpMethods::DELETE]),
+    None,
+    HttpMethods::DELETE,
+    StatusCode::SEE_OTHER,
+    Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
+        requested_method: HttpMethods::GET,
+    })
+)]
+#[case::patch_303_rewrites_to_get(
+    Some(vec![HttpMethods::PATCH]),
+    None,
+    HttpMethods::PATCH,
+    StatusCode::SEE_OTHER,
+    Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
+        requested_method: HttpMethods::GET,
+    })
+)]
+#[case::options_303_rewrites_to_get(
+    Some(vec![HttpMethods::OPTIONS]),
+    None,
+    HttpMethods::OPTIONS,
+    StatusCode::SEE_OTHER,
+    Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
+        requested_method: HttpMethods::GET,
+    })
+)]
+#[case::trace_303_rewrites_to_get(
+    Some(vec![HttpMethods::TRACE]),
+    None,
+    HttpMethods::TRACE,
+    StatusCode::SEE_OTHER,
+    Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
+        requested_method: HttpMethods::GET,
+    })
+)]
+#[case::head_303_keeps_head(
+    Some(vec![HttpMethods::HEAD]),
+    None,
+    HttpMethods::HEAD,
+    StatusCode::SEE_OTHER,
+    Ok(HttpMethods::HEAD)
+)]
+#[case::post_307_keeps_post(
+    Some(vec![HttpMethods::POST]),
+    None,
+    HttpMethods::POST,
+    StatusCode::TEMPORARY_REDIRECT,
+    Ok(HttpMethods::POST)
+)]
+#[case::post_308_keeps_post(
+    Some(vec![HttpMethods::POST]),
+    None,
+    HttpMethods::POST,
+    StatusCode::PERMANENT_REDIRECT,
+    Ok(HttpMethods::POST)
+)]
+fn test_check_is_allowed_http_methods_during_redirect(
+    #[case] allow_methods: Option<Vec<HttpMethods>>,
+    #[case] deny_methods: Option<Vec<HttpMethods>>,
+    #[case] current_method: HttpMethods,
+    #[case] status_code: StatusCode,
+    #[case] expected: Result<HttpMethods, BeforeRequestInspectionErrors>,
+) {
+    let proxy = Proxy {
+        http_allow_methods: allow_methods,
+        http_deny_methods: deny_methods,
+        ..Proxy::new()
+    };
+
+    assert_eq!(
+        check_is_allowed_http_methods_during_redirect(&proxy, &current_method, &status_code),
+        expected
     );
 }

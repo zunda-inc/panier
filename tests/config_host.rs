@@ -95,6 +95,7 @@ fn test_is_ip_address_in_range(
 #[case::subdomain_mismatch("example.com", "sub.example.com", false)]
 #[case::case_insensitive_match("example.com", "EXAMPLE.COM", true)]
 #[case::trailing_dot_match("example.com", "example.com.", true)]
+#[case::multiple_trailing_dots_match("example.com", "example.com..", true)]
 #[case::mixed_case_config_and_target("Example.COM", "example.com", true)]
 fn test_is_host_matches(#[case] configured: &str, #[case] target: &str, #[case] expected: bool) {
     let host = ConfigHostName::new(configured).unwrap();
@@ -110,6 +111,7 @@ fn test_is_host_matches(#[case] configured: &str, #[case] target: &str, #[case] 
 #[case::question_two_chars_mismatch("api-?.example.com", "api-12.example.com", false)]
 #[case::case_insensitive_match("*.example.com", "sub.EXAMPLE.com", true)]
 #[case::trailing_dot_match("*.example.com", "sub.example.com.", true)]
+#[case::multiple_trailing_dots_match("*.example.com", "sub.example.com...", true)]
 fn test_is_host_name_pattern_matches(
     #[case] configured: &str,
     #[case] target: &str,
@@ -120,11 +122,29 @@ fn test_is_host_name_pattern_matches(
 }
 
 #[rstest]
+#[case::ipv4_mapped_in_ipv4_cidr("127.0.0.0/8", "::ffff:127.0.0.1", true)]
+#[case::ipv4_mapped_hex_in_ipv4_cidr("127.0.0.0/8", "::ffff:7f00:1", true)]
+#[case::ipv4_mapped_outside_ipv4_cidr("127.0.0.0/8", "::ffff:10.0.0.1", false)]
+#[case::ipv4_mapped_single_ipv4_match("192.168.1.10", "::ffff:192.168.1.10", true)]
+#[case::ipv6_mapped_cidr_still_matches("::ffff:0:0/96", "::ffff:127.0.0.1", true)]
+fn test_is_ip_address_in_range_ipv4_mapped_ipv6(
+    #[case] configured: &str,
+    #[case] target_ip: &str,
+    #[case] expected: bool,
+) {
+    let ip = ConfigIpAddress::new(configured).unwrap();
+    let ip_addr = IpAddr::from_str(target_ip).unwrap();
+    assert_eq!(ip.is_ip_address_in_range(ip_addr), expected);
+}
+
+#[rstest]
 #[case::ipv4_cidr_matches_url_host("192.168.1.0/24", "192.168.1.42", true)]
+#[case::ipv4_cidr_matches_ipv4_mapped_url_host("127.0.0.0/8", "[::ffff:7f00:1]", true)]
 #[case::ipv4_rejects_hostname("192.168.1.0/24", "example.com", false)]
 #[case::ipv6_strips_url_brackets("2001:db8::/32", "[2001:db8::1]", true)]
 #[case::ipv6_outside_cidr("2001:db8::/32", "[2001:db9::1]", false)]
 #[case::hostname_exact("example.com", "example.com", true)]
+#[case::hostname_multiple_trailing_dots("example.com", "example.com..", true)]
 #[case::hostname_against_ip("example.com", "192.168.1.1", false)]
 #[case::pattern_matches_subdomain("*.example.com", "api.example.com", true)]
 #[case::star_matches_bracketed_ipv6("*", "[::1]", true)]
