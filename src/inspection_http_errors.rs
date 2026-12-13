@@ -2,6 +2,7 @@ use crate::after_request_inspection::AfterRequestInspectionErrors;
 use crate::before_request_inspection::BeforeRequestInspectionErrors;
 use crate::during_request_inspection::DuringRequestInspectionErrors;
 use crate::http_errors::PanierHttpJsonError;
+use crate::resolved_host_policy::ResolvedHostPolicyError;
 use anyhow::Chain;
 use axum::Json;
 use axum::http::StatusCode;
@@ -66,6 +67,35 @@ pub fn map_after_request_inspection_results_when_error(
     Ok(())
 }
 
+pub fn map_resolved_host_policy_error(err: &ResolvedHostPolicyError) -> Response {
+    let status_code = match err {
+        ResolvedHostPolicyError::FailedToLookupHost { .. } => StatusCode::BAD_GATEWAY,
+    };
+
+    (
+        status_code,
+        Json(PanierHttpJsonError::new(Some(err.to_string()))),
+    )
+        .into_response()
+}
+
+pub fn map_during_request_inspection_error(err: &DuringRequestInspectionErrors) -> Response {
+    let status_code = match err {
+        DuringRequestInspectionErrors::IPAddressNotAllowed { .. }
+        | DuringRequestInspectionErrors::HostnameNotAllowed { .. } => StatusCode::FORBIDDEN,
+        DuringRequestInspectionErrors::RequestBodyLimitExceeded { .. } => {
+            StatusCode::PAYLOAD_TOO_LARGE
+        }
+        DuringRequestInspectionErrors::MaxRedirectsExceeded { .. } => StatusCode::BAD_GATEWAY,
+    };
+
+    (
+        status_code,
+        Json(PanierHttpJsonError::new(Some(err.to_string()))),
+    )
+        .into_response()
+}
+
 pub fn map_upstream_reqwest_error(err: &reqwest::Error) -> Response {
     for cause in Chain::new(err) {
         if let Some(before_err) = cause.downcast_ref::<BeforeRequestInspectionErrors>() {
@@ -73,23 +103,7 @@ pub fn map_upstream_reqwest_error(err: &reqwest::Error) -> Response {
         }
 
         if let Some(during_err) = cause.downcast_ref::<DuringRequestInspectionErrors>() {
-            let status_code = match during_err {
-                DuringRequestInspectionErrors::IPAddressNotAllowed { .. }
-                | DuringRequestInspectionErrors::HostnameNotAllowed { .. } => StatusCode::FORBIDDEN,
-                DuringRequestInspectionErrors::RequestBodyLimitExceeded { .. } => {
-                    StatusCode::PAYLOAD_TOO_LARGE
-                }
-                DuringRequestInspectionErrors::FailedToLookupHost { .. }
-                | DuringRequestInspectionErrors::MaxRedirectsExceeded { .. } => {
-                    StatusCode::BAD_GATEWAY
-                }
-            };
-
-            return (
-                status_code,
-                Json(PanierHttpJsonError::new(Some(during_err.to_string()))),
-            )
-                .into_response();
+            return map_during_request_inspection_error(during_err);
         }
     }
 
