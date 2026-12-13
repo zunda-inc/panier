@@ -6,18 +6,7 @@
 
 ## 1. 重大なバグ・セキュリティ上の問題（SSRF / 認可バイパス / 機能不全）
 
-### 1.1 [修正済み] `allow_hosts` にワイルドカードパターン（`*.example.com` 等）を設定すると、対象ドメインへの通信が必ず `403` で失敗する
-- **該当箇所**:
-  - `src/request_handler.rs` (`on_proxy_request`) → `src/reqwest_dns_resolver.rs` (`PanierReqwestDnsResolver::resolve`) → `src/during_request_inspection.rs` (`check_is_allowed_ip_address_and_host` → `is_hostname_pattern_matched_in_config_hosts` / `is_ip_matched_in_config_hosts`)
-  - `src/request_handler.rs` (`on_proxy_request`) → `src/inspection_http_errors.rs` (`map_upstream_reqwest_error`)
-- **問題の詳細**:
-  - 旧 `check_is_allowed_ip_address` では、`allow_hosts` が `Some` の場合にすべての解決先 IP が `is_ip_matched_in_config_hosts` を満たす必要があったが、`ConfigHost::HostNamePattern(_) => false` となっており、解決対象ホスト名 `name` も検査関数へ渡されていなかった。
-  - そのため、`allow_hosts: ["*.trusted.example.org"]`（または `tests/config_file.rs` のテスト例にある `["api.example.com", "*.trusted.example.org"]`）で `sub.trusted.example.org` にアクセスすると、URL 検査（`before_request_inspection`）は通過しても DNS 解決直後に必ず `403 Forbidden (IP address ... is not allowed)` になっていた。
-- **修正内容とトレードオフ**:
-  - `PanierReqwestDnsResolver::resolve` から解決対象ホスト名 `name` を `check_is_allowed_ip_address_and_host` に渡し、先に `deny_hosts`（ワイルドカードパターンおよび解決後 IP）を検査したうえで、`allow_hosts` のワイルドカードパターンに一致した場合は `allow_hosts` 側の IP 検査を行わずに許可する仕様とした。
-  - **運用上のトレードオフ**: ワイルドカードパターンは事前に許可 IP 集合を確定できないため、一致時は `allow_hosts` 側で解決先 IP を検証しない。DNS Rebinding 等による内部ネットワークへの到達を防ぐには、`deny_hosts` でプライベート／ループバック／リンクローカル帯（`10.0.0.0/8`, `127.0.0.0/8`, `169.254.0.0/16` 等）を併用して拒否する必要がある（また後述の **1.2** は引き続き別途対処が必要）。
-
-### 1.2 URL（初期リクエスト・リダイレクト先）に IP リテラルを直指定すると DNS 検査がスキップされ、ホスト名指定の `deny_hosts` をバイパスできる
+### 1.1 URL（初期リクエスト・リダイレクト先）に IP リテラルを直指定すると DNS 検査がスキップされ、ホスト名指定の `deny_hosts` をバイパスできる
 - **該当箇所**:
   - `src/request_handler.rs` (`on_proxy_request`) → `src/before_request_inspection.rs` (`inspect_before_request` → `inspect_url_before_request` → `check_is_allowed_host_pattern`)
   - `src/request_handler.rs` (`on_proxy_request`) → `src/reqwest_redirect_policy.rs` (`build_reqwest_redirect_policy`) → `src/before_request_inspection.rs` (`inspect_url_before_request` → `check_is_allowed_host_pattern`)
@@ -26,7 +15,7 @@
   - `reqwest`（内部の `hyper-util`）は URL のホストが IP リテラルの場合、カスタム DNS リゾルバ `Resolve::resolve` を呼び出さない。
   - そのため `deny_hosts: ["internal.example.local"]` のようにホスト名で拒否設定している場合、その実体 IP を `http://192.168.10.20/` のように直接指定（またはリダイレクト）されると、`check_is_allowed_ip_address_and_host` が一度も実行されずに通信が成功する。
 
-### 1.3 URL の userinfo (`http://user:pass@host/`) による `http_request_drop_headers` / `http_request_pass_headers` のバイパス
+### 1.2 URL の userinfo (`http://user:pass@host/`) による `http_request_drop_headers` / `http_request_pass_headers` のバイパス
 - **該当箇所**:
   - `src/server.rs` (`build_router`) → `src/request_handler.rs` (`on_proxy_request`)
 - **問題の詳細**:
