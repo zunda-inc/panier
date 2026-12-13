@@ -1,3 +1,4 @@
+use hickory_resolver::proto::rr::Name;
 use ipnet::IpNet;
 use regex::Regex;
 use serde::Deserialize;
@@ -30,12 +31,18 @@ pub struct ConfigHostNamePattern {
     pattern: WildMatch,
 }
 
-static HOST_NAME_PATTERN: &str = r"^(([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9\-\_]*[a-zA-Z0-9])\.)*([A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9\-]*[A-Za-z0-9])$";
+static HOST_NAME_PATTERN: &str = r"^((([a-zA-Z0-9_]|[a-zA-Z0-9_][a-zA-Z0-9\-_]*[a-zA-Z0-9_])\.)+([A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9\-]*[A-Za-z0-9])|([a-zA-Z0-9_]|[a-zA-Z0-9_][a-zA-Z0-9\-_]*[a-zA-Z0-9_]))$";
 static HOST_NAME_PATTERN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(HOST_NAME_PATTERN).unwrap());
-static HOST_NAME_WILD_PATTERN: &str = r"^(([a-zA-Z0-9*?]|[a-zA-Z0-9*?][a-zA-Z0-9\-_*?]*[a-zA-Z0-9*?])\.)*([A-Za-z0-9*?]|[A-Za-z0-9*?][A-Za-z0-9\-*?]*[A-Za-z0-9*?])$";
+static HOST_NAME_WILD_PATTERN: &str = r"^((([a-zA-Z0-9_*?]|[a-zA-Z0-9_*?][a-zA-Z0-9\-_*?]*[a-zA-Z0-9_*?])\.)+([A-Za-z0-9*?]|[A-Za-z0-9*?][A-Za-z0-9\-*?]*[A-Za-z0-9*?])|([a-zA-Z0-9_*?]|[a-zA-Z0-9_*?][a-zA-Z0-9\-_*?]*[a-zA-Z0-9_*?]))$";
 static HOST_NAME_WILD_PATTERN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(HOST_NAME_WILD_PATTERN).unwrap());
+
+fn is_valid_dns_length(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 253
+        && name.split('.').all(|label| (1..=63).contains(&label.len()))
+}
 
 fn parse_ip_net(host: &str) -> Option<IpNet> {
     IpNet::from_str(host)
@@ -69,7 +76,11 @@ impl ConfigHostName {
         let trimmed = host.as_ref().trim();
         let host = trimmed.strip_suffix('.').unwrap_or(trimmed);
 
-        if parse_ip_net(host).is_none() && HOST_NAME_PATTERN_RE.is_match(host) {
+        if parse_ip_net(host).is_none()
+            && is_valid_dns_length(host)
+            && HOST_NAME_PATTERN_RE.is_match(host)
+            && Name::from_ascii(host).is_ok()
+        {
             Ok(Self {
                 host: host.to_string(),
             })
@@ -102,6 +113,7 @@ impl ConfigHostNamePattern {
         let pattern = trimmed.strip_suffix('.').unwrap_or(trimmed);
 
         if parse_ip_net(pattern).is_none()
+            && is_valid_dns_length(pattern)
             && !HOST_NAME_PATTERN_RE.is_match(pattern)
             && HOST_NAME_WILD_PATTERN_RE.is_match(pattern)
         {

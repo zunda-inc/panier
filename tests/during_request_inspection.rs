@@ -150,6 +150,34 @@ enum ExpectedIpHostCheck {
     vec!["::ffff:192.168.10.20"],
     Err(ExpectedIpHostCheck::IpNotAllowed("::ffff:192.168.10.20"))
 )]
+#[case::dual_stack_target_allowed_when_ipv4_cidr_matches_all_v4(
+    Some(vec!["93.184.216.0/24"]),
+    None,
+    "target.example.com",
+    vec!["93.184.216.34", "2001:db8::1"],
+    Ok(())
+)]
+#[case::dual_stack_target_allowed_when_ipv6_cidr_matches_all_v6(
+    Some(vec!["2001:db8::/32"]),
+    None,
+    "target.example.com",
+    vec!["93.184.216.34", "2001:db8::1"],
+    Ok(())
+)]
+#[case::dual_stack_target_still_blocked_when_other_family_matches_deny(
+    Some(vec!["93.184.216.0/24"]),
+    Some(vec!["2001:db8:bad::/48"]),
+    "target.example.com",
+    vec!["93.184.216.34", "2001:db8:bad::1"],
+    Err(ExpectedIpHostCheck::IpNotAllowed("2001:db8:bad::1"))
+)]
+#[case::ipv4_mapped_ipv6_not_ignored_under_ipv4_cidr_allow(
+    Some(vec!["93.184.216.0/24"]),
+    None,
+    "target.example.com",
+    vec!["93.184.216.34", "::ffff:198.51.100.9"],
+    Err(ExpectedIpHostCheck::IpNotAllowed("::ffff:198.51.100.9"))
+)]
 #[tokio::test]
 async fn test_check_is_allowed_ip_address_and_host(
     #[case] allow_hosts: Option<Vec<&str>>,
@@ -255,7 +283,10 @@ async fn test_check_is_allowed_url_ip_literal(
     .unwrap();
     let url = Url::parse(raw_url).unwrap();
 
-    match (check_is_allowed_url_ip_literal(&host_policy, &url), expected) {
+    match (
+        check_is_allowed_url_ip_literal(&host_policy, &url),
+        expected,
+    ) {
         (Ok(()), Ok(())) => {}
         (
             Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address }),
@@ -270,7 +301,10 @@ fn test_during_request_inspection_errors_display() {
     let not_allowed = DuringRequestInspectionErrors::IPAddressNotAllowed {
         ip_address: IpAddr::from_str("10.0.0.1").unwrap(),
     };
-    assert_eq!(not_allowed.to_string(), "IP address 10.0.0.1 is not allowed");
+    assert_eq!(
+        not_allowed.to_string(),
+        "IP address 10.0.0.1 is not allowed"
+    );
 
     let host_not_allowed = DuringRequestInspectionErrors::HostnameNotAllowed {
         hostname: "blocked.example.com".to_string(),

@@ -78,6 +78,18 @@ async fn resolve_err(
     "single.example.com",
     vec!["93.184.216.34"]
 )]
+#[case::dual_stack_with_ipv4_only_cidr_filters_out_unallowed_ipv6(
+    Some(vec!["203.0.113.0/24"]),
+    Some(vec!["10.0.0.0/8"]),
+    "multi.example.com",
+    vec!["203.0.113.20", "203.0.113.21"]
+)]
+#[case::dual_stack_with_ipv6_only_cidr_filters_out_unallowed_ipv4(
+    Some(vec!["2001:db8::/32"]),
+    Some(vec!["10.0.0.0/8"]),
+    "multi.example.com",
+    vec!["2001:db8::20"]
+)]
 #[tokio::test]
 async fn test_resolve_returns_socket_addrs_with_port_zero(
     #[case] allow_hosts: Option<Vec<&str>>,
@@ -239,7 +251,10 @@ async fn test_pre_resolved_hosts_prevent_toctou_across_resolve_calls() {
         .await
         .unwrap()
         .collect();
-    assert_eq!(first_addrs, vec![SocketAddr::new(IpAddr::V4(initial_ip), 0)]);
+    assert_eq!(
+        first_addrs,
+        vec![SocketAddr::new(IpAddr::V4(initial_ip), 0)]
+    );
 
     // Simulate DNS rebinding: both hosts now return 127.0.0.1, but immutable pre-resolved IPs still enforce 203.0.113.10.
     {

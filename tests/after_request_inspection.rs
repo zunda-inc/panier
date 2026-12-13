@@ -1,7 +1,9 @@
+use axum::http::{HeaderMap, HeaderValue, header};
 use bytesize::ByteSize;
 use panier::after_request_inspection::{
     AfterRequestInspectionErrors, check_is_allowed_estimated_response_body_size,
     check_is_allowed_response_code, inspect_after_request, validate_response_content,
+    validate_response_content_type,
 };
 use panier::config_file::{HttpResponseValidateContent, HttpResponseValidateContentType, Proxy};
 use rstest::rstest;
@@ -39,18 +41,34 @@ fn test_check_is_allowed_response_code(
         http_response_deny_status_codes: deny_codes,
         ..Proxy::new()
     };
-    assert_eq!(check_is_allowed_response_code(&proxy, response_code), expected);
+    assert_eq!(
+        check_is_allowed_response_code(&proxy, response_code),
+        expected
+    );
 }
 
 #[test]
 fn test_validate_response_content_none_skips_validation() {
-    assert_eq!(validate_response_content(&Proxy::new(), "not json or xml"), Ok(()));
+    assert_eq!(
+        validate_response_content(&Proxy::new(), "not json or xml"),
+        Ok(())
+    );
 }
 
 #[rstest]
 #[case::valid_without_depth_limit(None, r#"{"a": [1, {"b": true}]}"#, Ok(()))]
 #[case::depth_zero_allows_scalar_string(Some(0), r#""scalar""#, Ok(()))]
 #[case::depth_zero_allows_scalar_number(Some(0), "42", Ok(()))]
+#[case::depth_zero_allows_integer_exceeding_u128(
+    Some(0),
+    "340282366920938463463374607431768211456",
+    Ok(())
+)]
+#[case::object_with_large_positive_and_negative_integers(
+    None,
+    r#"{"pos": 12345678901234567890123456789012345678901234567890, "neg": -999999999999999999999999999999999999999999999}"#,
+    Ok(())
+)]
 #[case::depth_zero_rejects_array(
     Some(0),
     "[1]",
@@ -126,15 +144,34 @@ fn test_validate_response_content_json_default_and_large_depth_limits() {
             max_nest_depth: 300,
         })
     );
+
+    let huge_int = format!("{{\"huge\": 1{}}}", "0".repeat(400));
+    assert_eq!(validate_response_content(&default_proxy, huge_int), Ok(()));
 }
 
 #[rstest]
 #[case::valid_without_nodes_limit(None, b"<root><item id=\"1\">a &amp; b</item></root>".as_slice(), Ok(()))]
-#[case::nodes_within_limit(Some(4), b"<root><a/><b/></root>".as_slice(), Ok(()))]
+#[case::single_node_at_limit_one(Some(1), b"<a/>".as_slice(), Ok(()))]
+#[case::single_node_exceeds_zero(
+    Some(0),
+    b"<a/>".as_slice(),
+    Err(AfterRequestInspectionErrors::MaxNodesExceeded { max_nodes: 0 })
+)]
+#[case::nodes_within_limit(Some(3), b"<root><a/><b/></root>".as_slice(), Ok(()))]
 #[case::nodes_exceeding_limit(
-    Some(3),
+    Some(2),
     b"<root><a/><b/></root>".as_slice(),
-    Err(AfterRequestInspectionErrors::MaxNodesExceeded { max_nodes: 3 })
+    Err(AfterRequestInspectionErrors::MaxNodesExceeded { max_nodes: 2 })
+)]
+#[case::dtd_doctype_allowed(
+    None,
+    b"<?xml version=\"1.0\"?><!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\"><svg/>".as_slice(),
+    Ok(())
+)]
+#[case::dtd_internal_entity_allowed(
+    None,
+    b"<!DOCTYPE doc [ <!ENTITY msg \"hello\"> ]><doc>&msg;</doc>".as_slice(),
+    Ok(())
 )]
 #[case::invalid_malformed_xml(
     None,
@@ -160,6 +197,101 @@ fn test_validate_response_content_xml(
         ..Proxy::new()
     };
     assert_eq!(validate_response_content(&proxy, body), expected);
+}
+
+#[test]
+fn test_validate_response_content_xml_utf16_bom_and_declared_encodings() {
+    let proxy = Proxy {
+        http_response_validate_content: Some(HttpResponseValidateContent::Xml {
+            max_nodes: Some(2),
+        }),
+        ..Proxy::new()
+    };
+    let xml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><root><child/></root>";
+
+    let mut utf16le_bom = vec![0xFF, 0xFE];
+    let mut utf16le_nobom = Vec::new();
+    let mut utf16be_bom = vec![0xFE, 0xFF];
+    let mut utf16be_nobom = Vec::new();
+    for unit in xml.encode_utf16() {
+        utf16le_bom.extend_from_slice(&unit.to_le_bytes());
+        utf16le_nobom.extend_from_slice(&unit.to_le_bytes());
+        utf16be_bom.extend_from_slice(&unit.to_be_bytes());
+        utf16be_nobom.extend_from_slice(&unit.to_be_bytes());
+    }
+
+    for payload in [&utf16le_bom, &utf16le_nobom, &utf16be_bom, &utf16be_nobom] {
+        assert_eq!(validate_response_content(&proxy, payload), Ok(()));
+    }
+
+    // ISO-8859-1 declared encoding with non-UTF-8 byte 0xE9 ('é')
+    let latin1 = b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><root>caf\xe9</root>";
+    assert_eq!(validate_response_content(&proxy, latin1.as_slice()), Ok(()));
+}
+
+#[rstest]
+#[case::json_standard(
+    HttpResponseValidateContent::Json { max_nest_depth: None },
+    vec!["application/json; charset=utf-8"],
+    Ok(())
+)]
+#[case::json_problem_suffix(
+    HttpResponseValidateContent::Json { max_nest_depth: None },
+    vec!["application/problem+json"],
+    Ok(())
+)]
+#[case::json_rejects_text_html(
+    HttpResponseValidateContent::Json { max_nest_depth: None },
+    vec!["text/html"],
+    Err(AfterRequestInspectionErrors::InvalidResponseContentType {
+        expected_content_type: HttpResponseValidateContentType::Json,
+    })
+)]
+#[case::json_rejects_missing_content_type(
+    HttpResponseValidateContent::Json { max_nest_depth: None },
+    vec![],
+    Err(AfterRequestInspectionErrors::InvalidResponseContentType {
+        expected_content_type: HttpResponseValidateContentType::Json,
+    })
+)]
+#[case::json_rejects_duplicate_content_types(
+    HttpResponseValidateContent::Json { max_nest_depth: None },
+    vec!["application/json", "text/html"],
+    Err(AfterRequestInspectionErrors::InvalidResponseContentType {
+        expected_content_type: HttpResponseValidateContentType::Json,
+    })
+)]
+#[case::xml_standard_and_rss_suffix(
+    HttpResponseValidateContent::Xml { max_nodes: None },
+    vec!["application/rss+xml; charset=utf-8"],
+    Ok(())
+)]
+#[case::xml_text_xml(
+    HttpResponseValidateContent::Xml { max_nodes: None },
+    vec!["text/xml"],
+    Ok(())
+)]
+#[case::xml_rejects_text_html(
+    HttpResponseValidateContent::Xml { max_nodes: None },
+    vec!["text/html"],
+    Err(AfterRequestInspectionErrors::InvalidResponseContentType {
+        expected_content_type: HttpResponseValidateContentType::Xml,
+    })
+)]
+fn test_validate_response_content_type(
+    #[case] config: HttpResponseValidateContent,
+    #[case] content_types: Vec<&str>,
+    #[case] expected: Result<(), AfterRequestInspectionErrors>,
+) {
+    let proxy = Proxy {
+        http_response_validate_content: Some(config),
+        ..Proxy::new()
+    };
+    let mut headers = HeaderMap::new();
+    for ct in content_types {
+        headers.append(header::CONTENT_TYPE, HeaderValue::from_str(ct).unwrap());
+    }
+    assert_eq!(validate_response_content_type(&proxy, &headers), expected);
 }
 
 #[rstest]

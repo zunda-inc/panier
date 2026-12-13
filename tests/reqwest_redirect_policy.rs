@@ -254,6 +254,23 @@ async fn test_redirect_policy_follows_within_max_redirects_and_rejects_excess() 
         Chain::new(&zero_err).find_map(|e| e.downcast_ref::<DuringRequestInspectionErrors>()),
         Some(DuringRequestInspectionErrors::MaxRedirectsExceeded { max_redirects: 0 })
     ));
+
+    let no_follow = Proxy {
+        http_follow_redirects: false,
+        http_max_redirects: 0,
+        ..Proxy::new()
+    };
+    let client_no_follow = build_client_for_method(&no_follow, &HttpMethods::GET);
+    let passthrough_resp = client_no_follow
+        .get(format!("http://127.0.0.1:{port}/hop2"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(passthrough_resp.status(), StatusCode::FOUND);
+    assert_eq!(
+        passthrough_resp.headers()[header::LOCATION],
+        format!("http://127.0.0.1:{port}/final")
+    );
 }
 
 #[tokio::test]

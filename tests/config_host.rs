@@ -28,6 +28,22 @@ use std::str::FromStr;
     "example.com.",
     ConfigHost::HostName(ConfigHostName::new("example.com").unwrap())
 )]
+#[case::hostname_leading_underscore(
+    "_mta-sts.example.com",
+    ConfigHost::HostName(ConfigHostName::new("_mta-sts.example.com").unwrap())
+)]
+#[case::hostname_srv_underscores(
+    "_http._tcp.internal.example.com",
+    ConfigHost::HostName(ConfigHostName::new("_http._tcp.internal.example.com").unwrap())
+)]
+#[case::hostname_single_label_underscore(
+    "_internal_service",
+    ConfigHost::HostName(ConfigHostName::new("_internal_service").unwrap())
+)]
+#[case::pattern_leading_underscore(
+    "_*.example.com",
+    ConfigHost::HostNamePattern(ConfigHostNamePattern::new("_*.example.com").unwrap())
+)]
 #[case::pattern_trailing_dot(
     "*.example.com.",
     ConfigHost::HostNamePattern(ConfigHostNamePattern::new("*.example.com").unwrap())
@@ -69,6 +85,41 @@ fn test_specific_constructors_reject_other_variants() {
 
     assert!(ConfigHostNamePattern::new("127.0.0.1").is_err());
     assert!(ConfigHostNamePattern::new("example.com").is_err());
+}
+
+#[test]
+fn test_dns_label_and_total_length_limits() {
+    let max_label = "a".repeat(63);
+    let valid_max_label_host = format!("{max_label}.example.com");
+    assert!(ConfigHost::new(&valid_max_label_host).is_ok());
+
+    let over_label = "a".repeat(64);
+    let invalid_over_label_host = format!("{over_label}.example.com");
+    assert!(ConfigHost::new(&invalid_over_label_host).is_err());
+    assert!(ConfigHost::new(format!("*.{over_label}.example.com")).is_err());
+
+    // 253 chars total: three 63-char labels + one 57-char label + four dots + "com" = 63*3 + 57 + 4 + 3 = 253
+    let valid_253 = format!(
+        "{}.{}.{}.{}.com",
+        "a".repeat(63),
+        "b".repeat(63),
+        "c".repeat(63),
+        "d".repeat(57)
+    );
+    assert_eq!(valid_253.len(), 253);
+    assert!(ConfigHost::new(&valid_253).is_ok());
+    assert!(ConfigHost::new(format!("{valid_253}.")).is_ok());
+
+    let invalid_254 = format!(
+        "{}.{}.{}.{}.com",
+        "a".repeat(63),
+        "b".repeat(63),
+        "c".repeat(63),
+        "d".repeat(58)
+    );
+    assert_eq!(invalid_254.len(), 254);
+    assert!(ConfigHost::new(&invalid_254).is_err());
+    assert!(ConfigHost::new(format!("*.{}", &invalid_254[1..])).is_err());
 }
 
 #[rstest]

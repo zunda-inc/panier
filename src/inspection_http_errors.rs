@@ -7,6 +7,7 @@ use anyhow::Chain;
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use log::{debug, warn};
 
 pub fn map_before_request_inspection_error(err: &BeforeRequestInspectionErrors) -> Response {
     let status_code = match err {
@@ -18,6 +19,8 @@ pub fn map_before_request_inspection_error(err: &BeforeRequestInspectionErrors) 
         | BeforeRequestInspectionErrors::HostUnknown { .. } => StatusCode::BAD_REQUEST,
         BeforeRequestInspectionErrors::RequestBodyTooLarge { .. } => StatusCode::PAYLOAD_TOO_LARGE,
     };
+
+    debug!("Request rejected before upstream dispatch: {}", err);
 
     (
         status_code,
@@ -43,10 +46,13 @@ pub fn map_after_request_inspection_error(err: &AfterRequestInspectionErrors) ->
         AfterRequestInspectionErrors::NotAllowedResponseCode { .. }
         | AfterRequestInspectionErrors::ResponseBodyTooLarge { .. }
         | AfterRequestInspectionErrors::ResponseBodyLimitExceeded { .. }
+        | AfterRequestInspectionErrors::InvalidResponseContentType { .. }
         | AfterRequestInspectionErrors::InvalidResponseContent { .. }
         | AfterRequestInspectionErrors::MaxNestDepthExceeded { .. }
         | AfterRequestInspectionErrors::MaxNodesExceeded { .. } => StatusCode::BAD_GATEWAY,
     };
+
+    warn!("Upstream response rejected during inspection: {}", err);
 
     (
         status_code,
@@ -68,32 +74,41 @@ pub fn map_after_request_inspection_results_when_error(
 }
 
 pub fn map_resolved_host_policy_error(err: &ResolvedHostPolicyError) -> Response {
+    warn!("Failed to resolve configured host policy: {}", err);
+
     let status_code = match err {
         ResolvedHostPolicyError::FailedToLookupHost { .. } => StatusCode::BAD_GATEWAY,
     };
 
     (
         status_code,
-        Json(PanierHttpJsonError::new(Some(err.to_string()))),
+        Json(PanierHttpJsonError::new(Some(
+            "Failed to resolve host policy".to_string(),
+        ))),
     )
         .into_response()
 }
 
 pub fn map_during_request_inspection_error(err: &DuringRequestInspectionErrors) -> Response {
-    let status_code = match err {
-        DuringRequestInspectionErrors::IPAddressNotAllowed { .. }
-        | DuringRequestInspectionErrors::HostnameNotAllowed { .. } => StatusCode::FORBIDDEN,
-        DuringRequestInspectionErrors::RequestBodyLimitExceeded { .. } => {
-            StatusCode::PAYLOAD_TOO_LARGE
+    warn!("Request rejected during upstream inspection: {}", err);
+
+    let (status_code, message) = match err {
+        DuringRequestInspectionErrors::IPAddressNotAllowed { .. } => (
+            StatusCode::FORBIDDEN,
+            "IP address is not allowed".to_string(),
+        ),
+        DuringRequestInspectionErrors::HostnameNotAllowed { .. } => {
+            (StatusCode::FORBIDDEN, err.to_string())
         }
-        DuringRequestInspectionErrors::MaxRedirectsExceeded { .. } => StatusCode::BAD_GATEWAY,
+        DuringRequestInspectionErrors::RequestBodyLimitExceeded { .. } => {
+            (StatusCode::PAYLOAD_TOO_LARGE, err.to_string())
+        }
+        DuringRequestInspectionErrors::MaxRedirectsExceeded { .. } => {
+            (StatusCode::BAD_GATEWAY, err.to_string())
+        }
     };
 
-    (
-        status_code,
-        Json(PanierHttpJsonError::new(Some(err.to_string()))),
-    )
-        .into_response()
+    (status_code, Json(PanierHttpJsonError::new(Some(message)))).into_response()
 }
 
 pub fn map_upstream_reqwest_error(err: &reqwest::Error) -> Response {
@@ -107,15 +122,17 @@ pub fn map_upstream_reqwest_error(err: &reqwest::Error) -> Response {
         }
     }
 
-    let status_code = if err.is_timeout() {
-        StatusCode::GATEWAY_TIMEOUT
+    warn!("Upstream request failed: {}", err);
+
+    let (status_code, message) = if err.is_timeout() {
+        (StatusCode::GATEWAY_TIMEOUT, "Upstream request timed out")
     } else {
-        StatusCode::BAD_GATEWAY
+        (StatusCode::BAD_GATEWAY, "Upstream request failed")
     };
 
     (
         status_code,
-        Json(PanierHttpJsonError::new(Some(err.to_string()))),
+        Json(PanierHttpJsonError::new(Some(message.to_string()))),
     )
         .into_response()
 }

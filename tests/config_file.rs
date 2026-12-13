@@ -56,6 +56,7 @@ proxies:
     http_allow_methods: [get, post]
     http_deny_methods: [trace]
     http_request_size_limit: "2MB"
+    http_follow_redirects: false
     http_max_redirects: 3
     http_request_pass_headers: ["Accept", "Content-Type"]
     http_request_drop_headers: ["Authorization"]
@@ -97,6 +98,7 @@ proxies:
                     http_allow_methods: Some(vec![HttpMethods::GET, HttpMethods::POST]),
                     http_deny_methods: Some(vec![HttpMethods::TRACE]),
                     http_request_size_limit: Some(ByteSize::mb(2)),
+                    http_follow_redirects: false,
                     http_max_redirects: 3,
                     http_request_pass_headers: Some(vec![
                         "Accept".to_string(),
@@ -184,6 +186,20 @@ fn test_deserialize_validate_content_invalid_fails(#[case] yaml: &str) {
 #[case::invalid_host("proxies:\n  p:\n    allow_hosts: [\"https://example.com\"]\n")]
 #[case::unknown_root_field("listen_addr: \"127.0.0.1:8080\"\n")]
 #[case::unknown_proxy_field("proxies:\n  p:\n    deny_host: [\"example.com\"]\n")]
+#[case::empty_proxy_name("proxies:\n  \"\": {}\n")]
+#[case::slash_in_proxy_name("proxies:\n  \"v1/api\": {}\n")]
+#[case::dotdot_proxy_name("proxies:\n  \"..\": {}\n")]
+#[case::whitespace_in_proxy_name("proxies:\n  \"my proxy\": {}\n")]
+#[case::status_code_999("proxies:\n  p:\n    http_response_allow_status_codes: [999]\n")]
+#[case::status_code_600("proxies:\n  p:\n    http_response_deny_status_codes: [600]\n")]
+#[case::status_code_below_100("proxies:\n  p:\n    http_response_allow_status_codes: [99]\n")]
+#[case::empty_header_name("proxies:\n  p:\n    http_request_pass_headers: [\"\"]\n")]
+#[case::invalid_header_name_space(
+    "proxies:\n  p:\n    http_request_drop_headers: [\"Bad Header\"]\n"
+)]
+#[case::invalid_response_header_name_colon(
+    "proxies:\n  p:\n    http_response_pass_headers: [\"X-Bad:Header\"]\n"
+)]
 fn test_deserialize_invalid_panier_config_fails(#[case] yaml: &str) {
     assert!(yaml_serde::from_str::<PanierConfig>(yaml).is_err());
 }

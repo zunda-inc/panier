@@ -6,6 +6,7 @@ use panier::listen_address::{ListenAddress, ListenAddressError};
 use rstest::rstest;
 use std::collections::HashMap;
 use std::io::{ErrorKind, Write};
+use std::process::Command;
 use tempfile::{NamedTempFile, tempdir};
 
 fn write_temp_config(contents: &str) -> NamedTempFile {
@@ -71,13 +72,22 @@ async fn test_parse_config_file_nonexistent_returns_io_error() {
 #[tokio::test]
 async fn test_parse_config_file_invalid_contents_returns_error(#[case] contents: &str) {
     let temp = write_temp_config(contents);
-    assert!(parse_config_file(temp.path().to_str().unwrap()).await.is_err());
+    assert!(
+        parse_config_file(temp.path().to_str().unwrap())
+            .await
+            .is_err()
+    );
 }
 
 #[rstest]
 #[case::no_cli_overrides(None, None, "192.168.1.10:8000", LevelFilter::Warn)]
 #[case::cli_overrides_listen(Some("127.0.0.1:9000"), None, "127.0.0.1:9000", LevelFilter::Warn)]
-#[case::cli_overrides_log_level(None, Some(LevelFilter::Debug), "192.168.1.10:8000", LevelFilter::Debug)]
+#[case::cli_overrides_log_level(
+    None,
+    Some(LevelFilter::Debug),
+    "192.168.1.10:8000",
+    LevelFilter::Debug
+)]
 #[case::cli_overrides_both(
     Some("[::1]:8443"),
     Some(LevelFilter::Trace),
@@ -120,4 +130,52 @@ fn test_merge_config_invalid_cli_listen_returns_error() {
             listen_address: "localhost:8080".to_string(),
         }
     );
+}
+
+#[test]
+fn test_cli_check_config_outputs_valid_even_with_warn_log_level_and_rejects_invalid_settings() {
+    let bin = env!("CARGO_BIN_EXE_panier");
+
+    let valid_warn_cfg = write_temp_config(
+        r#"
+log_level: warn
+proxies:
+  api:
+    allow_hosts: ["_mta-sts.example.com"]
+    http_response_allow_status_codes: [200]
+    http_request_pass_headers: ["Accept"]
+"#,
+    );
+    let ok_output = Command::new(bin)
+        .args(["--check-config", "--config"])
+        .arg(valid_warn_cfg.path())
+        .output()
+        .unwrap();
+    assert!(ok_output.status.success());
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&ok_output.stdout),
+        String::from_utf8_lossy(&ok_output.stderr)
+    );
+    assert!(
+        combined.contains("Your configuration is valid."),
+        "expected check-config confirmation output, got: {combined}"
+    );
+
+    for invalid_yaml in [
+        "proxies:\n  \"bad/name\": {}\n",
+        "proxies:\n  api:\n    http_response_allow_status_codes: [999]\n",
+        "proxies:\n  api:\n    http_request_pass_headers: [\"Bad Header\"]\n",
+    ] {
+        let invalid_cfg = write_temp_config(invalid_yaml);
+        let err_output = Command::new(bin)
+            .args(["--check-config", "--config"])
+            .arg(invalid_cfg.path())
+            .output()
+            .unwrap();
+        assert!(
+            !err_output.status.success(),
+            "expected --check-config failure for:\n{invalid_yaml}"
+        );
+    }
 }

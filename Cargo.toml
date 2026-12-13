@@ -28,8 +28,11 @@ validify = "2.0.0"
 enum-display = "0.2.1"
 serde_json = "1.0.154"
 serde_stacker = "0.1.14"
-jiter = { version = "0.19.0", default-features = false, features = ["serde"] }
+jiter = { version = "0.19.0", features = ["serde"] }
 roxmltree = "0.21.2"
+encoding_rs = "0.8.44"
+mime = "0.3.18"
+futures-util = "0.3.34"
 hickory-resolver = { version = "0.26.4", features = ["tokio"] }
 http-body-util = "0.1.5"
 anyhow = "1.0.105"
@@ -37,3 +40,4 @@ anyhow = "1.0.105"
 [dev-dependencies]
 rstest = "0.29.1"
 tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["test-util"] }

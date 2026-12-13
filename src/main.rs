@@ -30,14 +30,14 @@ async fn main() -> ExitCode {
         }
     };
 
-    set_loglevel_by_config(&config);
-
     // Configuration check only mode
-    // If there is an error, it won't come here.
+    // Validate before applying `log_level` so `log_level: warn` / `error` does not suppress this output.
     if command.check_config {
         info!("Your configuration is valid.");
         return ExitCode::SUCCESS;
     }
+
+    set_loglevel_by_config(&config);
 
     match start_server(&config).await {
         Ok(_) => {}
