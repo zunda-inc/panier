@@ -36,10 +36,6 @@ use std::str::FromStr;
     "_http._tcp.internal.example.com",
     ConfigHost::HostName(ConfigHostName::new("_http._tcp.internal.example.com").unwrap())
 )]
-#[case::hostname_single_label_underscore(
-    "_internal_service",
-    ConfigHost::HostName(ConfigHostName::new("_internal_service").unwrap())
-)]
 #[case::pattern_leading_underscore(
     "_*.example.com",
     ConfigHost::HostNamePattern(ConfigHostNamePattern::new("_*.example.com").unwrap())

@@ -46,7 +46,6 @@ pub fn map_after_request_inspection_error(err: &AfterRequestInspectionErrors) ->
         AfterRequestInspectionErrors::NotAllowedResponseCode { .. }
         | AfterRequestInspectionErrors::ResponseBodyTooLarge { .. }
         | AfterRequestInspectionErrors::ResponseBodyLimitExceeded { .. }
-        | AfterRequestInspectionErrors::InvalidResponseContentType { .. }
         | AfterRequestInspectionErrors::InvalidResponseContent { .. }
         | AfterRequestInspectionErrors::MaxNestDepthExceeded { .. }
         | AfterRequestInspectionErrors::MaxNodesExceeded { .. } => StatusCode::BAD_GATEWAY,

@@ -163,15 +163,12 @@ fn test_validate_response_content_json_default_and_large_depth_limits() {
     b"<root><a/><b/></root>".as_slice(),
     Err(AfterRequestInspectionErrors::MaxNodesExceeded { max_nodes: 2 })
 )]
-#[case::dtd_doctype_allowed(
-    None,
-    b"<?xml version=\"1.0\"?><!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\"><svg/>".as_slice(),
-    Ok(())
-)]
-#[case::dtd_internal_entity_allowed(
+#[case::dtd_doctype_rejected_for_xxe_safety(
     None,
     b"<!DOCTYPE doc [ <!ENTITY msg \"hello\"> ]><doc>&msg;</doc>".as_slice(),
-    Ok(())
+    Err(AfterRequestInspectionErrors::InvalidResponseContent {
+        expected_content_type: HttpResponseValidateContentType::Xml,
+    })
 )]
 #[case::invalid_malformed_xml(
     None,
@@ -200,7 +197,7 @@ fn test_validate_response_content_xml(
 }
 
 #[test]
-fn test_validate_response_content_xml_utf16_bom_and_declared_encodings() {
+fn test_validate_response_content_xml_utf16_and_utf8_bom() {
     let proxy = Proxy {
         http_response_validate_content: Some(HttpResponseValidateContent::Xml {
             max_nodes: Some(2),
@@ -210,23 +207,17 @@ fn test_validate_response_content_xml_utf16_bom_and_declared_encodings() {
     let xml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><root><child/></root>";
 
     let mut utf16le_bom = vec![0xFF, 0xFE];
-    let mut utf16le_nobom = Vec::new();
     let mut utf16be_bom = vec![0xFE, 0xFF];
-    let mut utf16be_nobom = Vec::new();
     for unit in xml.encode_utf16() {
         utf16le_bom.extend_from_slice(&unit.to_le_bytes());
-        utf16le_nobom.extend_from_slice(&unit.to_le_bytes());
         utf16be_bom.extend_from_slice(&unit.to_be_bytes());
-        utf16be_nobom.extend_from_slice(&unit.to_be_bytes());
     }
+    let mut utf8_bom = vec![0xEF, 0xBB, 0xBF];
+    utf8_bom.extend_from_slice(b"<root><child/></root>");
 
-    for payload in [&utf16le_bom, &utf16le_nobom, &utf16be_bom, &utf16be_nobom] {
+    for payload in [&utf16le_bom, &utf16be_bom, &utf8_bom] {
         assert_eq!(validate_response_content(&proxy, payload), Ok(()));
     }
-
-    // ISO-8859-1 declared encoding with non-UTF-8 byte 0xE9 ('é')
-    let latin1 = b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><root>caf\xe9</root>";
-    assert_eq!(validate_response_content(&proxy, latin1.as_slice()), Ok(()));
 }
 
 #[rstest]
@@ -243,21 +234,21 @@ fn test_validate_response_content_xml_utf16_bom_and_declared_encodings() {
 #[case::json_rejects_text_html(
     HttpResponseValidateContent::Json { max_nest_depth: None },
     vec!["text/html"],
-    Err(AfterRequestInspectionErrors::InvalidResponseContentType {
+    Err(AfterRequestInspectionErrors::InvalidResponseContent {
         expected_content_type: HttpResponseValidateContentType::Json,
     })
 )]
 #[case::json_rejects_missing_content_type(
     HttpResponseValidateContent::Json { max_nest_depth: None },
     vec![],
-    Err(AfterRequestInspectionErrors::InvalidResponseContentType {
+    Err(AfterRequestInspectionErrors::InvalidResponseContent {
         expected_content_type: HttpResponseValidateContentType::Json,
     })
 )]
 #[case::json_rejects_duplicate_content_types(
     HttpResponseValidateContent::Json { max_nest_depth: None },
     vec!["application/json", "text/html"],
-    Err(AfterRequestInspectionErrors::InvalidResponseContentType {
+    Err(AfterRequestInspectionErrors::InvalidResponseContent {
         expected_content_type: HttpResponseValidateContentType::Json,
     })
 )]
@@ -274,7 +265,7 @@ fn test_validate_response_content_xml_utf16_bom_and_declared_encodings() {
 #[case::xml_rejects_text_html(
     HttpResponseValidateContent::Xml { max_nodes: None },
     vec!["text/html"],
-    Err(AfterRequestInspectionErrors::InvalidResponseContentType {
+    Err(AfterRequestInspectionErrors::InvalidResponseContent {
         expected_content_type: HttpResponseValidateContentType::Xml,
     })
 )]

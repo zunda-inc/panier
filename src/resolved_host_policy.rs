@@ -1,10 +1,9 @@
 use crate::config_host::{ConfigHost, ConfigHostName, ConfigHostNamePattern, ConfigIpAddress};
-use futures_util::future::join_all;
+use futures_util::future::try_join_all;
 use hickory_resolver::Resolver;
 use hickory_resolver::net::NetError;
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
-use log::{debug, warn};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use thiserror::Error;
 
@@ -75,24 +74,16 @@ impl ResolvedHostPolicy {
         deny_hosts: Option<&[ConfigHost]>,
         resolver: &Resolver<TokioRuntimeProvider>,
     ) -> Result<Self, ResolvedHostPolicyError> {
-        let mut unique_hosts: Vec<(String, ConfigHostName, bool)> = Vec::new();
-        let mut index_by_key: HashMap<String, usize> = HashMap::new();
-
-        for (hosts, is_deny) in [(allow_hosts, false), (deny_hosts, true)] {
-            for host in hosts.into_iter().flatten() {
-                if let ConfigHost::HostName(host_name) = host {
-                    let key = host_name.as_str().to_ascii_lowercase();
-                    if let Some(&idx) = index_by_key.get(&key) {
-                        unique_hosts[idx].2 |= is_deny;
-                    } else {
-                        index_by_key.insert(key.clone(), unique_hosts.len());
-                        unique_hosts.push((key, host_name.clone(), is_deny));
-                    }
-                }
-            }
-        }
-
-        let resolved_ips = resolve_unique_host_names(unique_hosts, resolver).await?;
+        let host_names: Vec<&ConfigHostName> = allow_hosts
+            .into_iter()
+            .flatten()
+            .chain(deny_hosts.into_iter().flatten())
+            .filter_map(|host| match host {
+                ConfigHost::HostName(host_name) => Some(host_name),
+                ConfigHost::IpAddress(_) | ConfigHost::HostNamePattern(_) => None,
+            })
+            .collect();
+        let resolved_ips = resolve_unique_host_names(&host_names, resolver).await?;
 
         Ok(Self {
             allow_hosts: allow_hosts.map(|hosts| build_resolved_config_hosts(hosts, &resolved_ips)),
@@ -120,45 +111,31 @@ impl ResolvedHostPolicy {
 }
 
 async fn resolve_unique_host_names(
-    unique_hosts: Vec<(String, ConfigHostName, bool)>,
+    host_names: &[&ConfigHostName],
     resolver: &Resolver<TokioRuntimeProvider>,
 ) -> Result<HashMap<String, Vec<IpAddr>>, ResolvedHostPolicyError> {
-    let lookups = join_all(unique_hosts.into_iter().map(
-        |(key, host_name, is_in_deny)| async move {
-            let result = ResolvedConfigHostName::resolve(host_name, resolver).await;
-            (key, is_in_deny, result)
-        },
-    ))
-    .await;
+    let mut seen = HashSet::new();
+    let unique = host_names
+        .iter()
+        .copied()
+        .filter(|h| seen.insert(h.as_str().to_ascii_lowercase()));
 
-    let mut resolved_ips = HashMap::with_capacity(lookups.len());
-
-    for (key, is_in_deny, result) in lookups {
-        match result {
-            Ok(resolved) => {
-                resolved_ips.insert(key, resolved.ip_addresses);
+    // Trade-off: Authoritative empty answers (NXDomain/NODATA) yield an empty IP set to avoid a single point of failure,
+    // while resolver/transport failures still fail closed.
+    try_join_all(unique.map(|host_name| async move {
+        let key = host_name.as_str().to_ascii_lowercase();
+        match ResolvedConfigHostName::resolve(host_name.clone(), resolver).await {
+            Ok(resolved) => Ok((key, resolved.ip_addresses)),
+            Err(ResolvedHostPolicyError::FailedToLookupHost { inner_error, .. })
+                if inner_error.is_no_records_found() =>
+            {
+                Ok((key, Vec::new()))
             }
-            Err(ResolvedHostPolicyError::FailedToLookupHost { host, inner_error }) => {
-                if inner_error.is_no_records_found() {
-                    debug!(
-                        "Configured host `{}` has no DNS records ({}); treating as empty IP set",
-                        host, inner_error
-                    );
-                    resolved_ips.insert(key, Vec::new());
-                } else if !is_in_deny {
-                    warn!(
-                        "Failed to resolve configured allow_hosts entry `{}` ({}); treating as empty IP set",
-                        host, inner_error
-                    );
-                    resolved_ips.insert(key, Vec::new());
-                } else {
-                    return Err(ResolvedHostPolicyError::FailedToLookupHost { host, inner_error });
-                }
-            }
+            Err(err) => Err(err),
         }
-    }
-
-    Ok(resolved_ips)
+    }))
+    .await
+    .map(|entries| entries.into_iter().collect())
 }
 
 fn build_resolved_config_hosts(

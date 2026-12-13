@@ -25,14 +25,6 @@ pub fn check_is_allowed_ip_address_and_host(
     hostname: impl Into<String>,
     target_ips: &[IpAddr],
 ) -> Result<(), DuringRequestInspectionErrors> {
-    filter_allowed_ip_addresses_and_host(host_policy, hostname, target_ips).map(|_| ())
-}
-
-pub fn filter_allowed_ip_addresses_and_host(
-    host_policy: &ResolvedHostPolicy,
-    hostname: impl Into<String>,
-    target_ips: &[IpAddr],
-) -> Result<Vec<IpAddr>, DuringRequestInspectionErrors> {
     let hostname = hostname.into();
 
     if let Some(deny_hosts) = &host_policy.deny_hosts {
@@ -51,42 +43,46 @@ pub fn filter_allowed_ip_addresses_and_host(
     if let Some(allow_hosts) = &host_policy.allow_hosts {
         // Trade-off: Matching an `allow_hosts` wildcard skips allow-list IP verification; pair with `deny_hosts` CIDRs to block private IPs.
         if is_hostname_pattern_matched_in_config_hosts(&hostname, allow_hosts) {
-            return Ok(target_ips.to_vec());
+            return Ok(());
         }
 
-        if target_ips.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let (v4_ips, v6_ips): (Vec<IpAddr>, Vec<IpAddr>) = target_ips
-            .iter()
-            .copied()
-            .partition(|ip| ip.to_canonical().is_ipv4());
-
-        let v4_disallowed = v4_ips
-            .iter()
-            .copied()
-            .find(|&ip| !is_ip_matched_in_config_hosts(ip, allow_hosts));
-        let v6_disallowed = v6_ips
-            .iter()
-            .copied()
-            .find(|&ip| !is_ip_matched_in_config_hosts(ip, allow_hosts));
-
-        let v4_all_allowed = !v4_ips.is_empty() && v4_disallowed.is_none();
-        let v6_all_allowed = !v6_ips.is_empty() && v6_disallowed.is_none();
-
-        return match (v4_all_allowed, v6_all_allowed) {
-            (true, true) => Ok(target_ips.to_vec()),
-            (true, false) => Ok(v4_ips),
-            (false, true) => Ok(v6_ips),
-            (false, false) => {
-                let ip_address = v4_disallowed.or(v6_disallowed).unwrap_or(target_ips[0]);
-                Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address })
+        for &ip_address in target_ips {
+            if !is_ip_matched_in_config_hosts(ip_address, allow_hosts) {
+                return Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address });
             }
-        };
+        }
     }
 
-    Ok(target_ips.to_vec())
+    Ok(())
+}
+
+// Trade-off: After blocking if any resolved record hits `deny_hosts`, unallowed records (e.g. AAAA on IPv4-only allow CIDRs) are filtered out rather than rejecting the lookup.
+pub(crate) fn filter_allowed_ip_addresses_and_host(
+    host_policy: &ResolvedHostPolicy,
+    hostname: &str,
+    target_ips: &[IpAddr],
+) -> Result<Vec<IpAddr>, DuringRequestInspectionErrors> {
+    let mut allowed = target_ips.to_vec();
+    if let Some(allow_hosts) = &host_policy.allow_hosts
+        && !target_ips.is_empty()
+        && !is_hostname_pattern_matched_in_config_hosts(hostname, allow_hosts)
+    {
+        allowed.retain(|&ip| is_ip_matched_in_config_hosts(ip, allow_hosts));
+        if allowed.is_empty() {
+            check_is_allowed_ip_address_and_host(host_policy, hostname, target_ips)?;
+        }
+    }
+    for &ip_address in target_ips {
+        if host_policy
+            .deny_hosts
+            .as_deref()
+            .is_some_and(|deny| is_ip_matched_in_config_hosts(ip_address, deny))
+        {
+            return Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address });
+        }
+    }
+    check_is_allowed_ip_address_and_host(host_policy, hostname, &allowed)?;
+    Ok(allowed)
 }
 
 pub fn check_is_allowed_url_ip_literal(

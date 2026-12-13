@@ -16,9 +16,10 @@ use crate::inspection_http_errors::{
     map_before_request_inspection_results_when_error, map_during_request_inspection_error,
     map_resolved_host_policy_error, map_upstream_reqwest_error,
 };
-use crate::reqwest_dns_resolver::with_active_request_context;
+use crate::reqwest_dns_resolver::PanierReqwestDnsResolver;
+use crate::reqwest_redirect_policy::build_reqwest_redirect_policy;
 use crate::resolved_host_policy::ResolvedHostPolicy;
-use crate::server::{AppState, ProxyClients, build_proxy_client};
+use crate::server::{AppState, ProxyClients, REQUEST_POLICY};
 use axum::body::{Body, HttpBody};
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Extension, Path, Query, State};
@@ -29,9 +30,7 @@ use axum_valid::{Validated, ValidifyRejection};
 use http_body_util::{BodyDataStream, BodyExt, LengthLimitError, Limited};
 use log::{debug, info, warn};
 use serde::Deserialize;
-use std::borrow::Cow;
 use std::sync::Arc;
-use std::time::Instant;
 use url::Url;
 use validify::Validate;
 
@@ -50,15 +49,13 @@ pub struct ProxyRequestQuery {
 #[debug_handler]
 pub async fn on_proxy_request(
     State(state): State<AppState>,
-    clients: Option<Extension<ProxyClients>>,
+    Extension(clients): Extension<ProxyClients>,
     method: Method,
     Path(proxy_name): Path<String>,
     query_params: Result<Validated<Query<ProxyRequestQuery>>, ValidifyRejection<QueryRejection>>,
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let started_at = Instant::now();
-
     let Validated(Query(query_params)) = match extract_validated(query_params) {
         Ok(o) => o,
         Err(e) => return e,
@@ -135,17 +132,7 @@ pub async fn on_proxy_request(
     }
 
     // start request
-    let fallback_client;
-    let client = match clients
-        .as_ref()
-        .and_then(|Extension(map)| map.get(&proxy_name))
-    {
-        Some(shared_client) => shared_client,
-        None => {
-            fallback_client = build_proxy_client(proxy, state.resolver.clone());
-            &fallback_client
-        }
-    };
+    let client = &clients[&proxy_name];
 
     let upstream_req_body = if body.is_end_stream() {
         reqwest::Body::default()
@@ -168,16 +155,20 @@ pub async fn on_proxy_request(
         }
     };
 
-    let upstream_resp = match with_active_request_context(
-        host_policy,
-        http_method.clone(),
-        client
-            .request(method, filtered_url)
-            .headers(filtered_headers)
-            .body(upstream_req_body)
-            .send(),
-    )
-    .await
+    let request_policy = (
+        PanierReqwestDnsResolver::new(host_policy.clone(), state.resolver),
+        build_reqwest_redirect_policy(proxy, host_policy, &http_method),
+    );
+    let upstream_resp = match REQUEST_POLICY
+        .scope(
+            request_policy,
+            client
+                .request(method, filtered_url)
+                .headers(filtered_headers)
+                .body(upstream_req_body)
+                .send(),
+        )
+        .await
     {
         Ok(resp) => resp,
         Err(err) => return map_upstream_reqwest_error(&err),
@@ -240,21 +231,15 @@ pub async fn on_proxy_request(
                         &AfterRequestInspectionErrors::ResponseBodyLimitExceeded { max_size_bytes },
                     );
                 }
+                if let Some(req_err) = err.downcast_ref::<reqwest::Error>() {
+                    return map_upstream_reqwest_error(req_err);
+                }
                 warn!("Failed to read upstream response body: {}", err);
-                let (status_code, message) = if err
-                    .downcast_ref::<reqwest::Error>()
-                    .is_some_and(|req_err| req_err.is_timeout())
-                {
-                    (StatusCode::GATEWAY_TIMEOUT, "Upstream response timed out")
-                } else {
-                    (
-                        StatusCode::BAD_GATEWAY,
-                        "Failed to read upstream response body",
-                    )
-                };
                 return (
-                    status_code,
-                    Json(PanierHttpJsonError::new(Some(message.to_string()))),
+                    StatusCode::BAD_GATEWAY,
+                    Json(PanierHttpJsonError::new(Some(
+                        "Upstream request failed".to_string(),
+                    ))),
                 )
                     .into_response();
             }
@@ -277,25 +262,14 @@ pub async fn on_proxy_request(
         }
     };
 
+    // Trade-off: Log only the target host (omitting path/query/userinfo) so tokens or credentials in `?req=` never leak to logs.
     info!(
-        "proxy={} method={} target={} status={} duration_ms={}",
+        "proxy={} method={} host={} status={}",
         proxy_name,
         http_method,
-        sanitize_url_for_log(&query_params.req),
-        parts.status.as_u16(),
-        started_at.elapsed().as_millis()
+        query_params.req.host_str().unwrap_or("-"),
+        parts.status.as_u16()
     );
 
     (parts.status, response_headers, response_body).into_response()
-}
-
-fn sanitize_url_for_log(url: &Url) -> Cow<'_, str> {
-    if url.username().is_empty() && url.password().is_none() {
-        Cow::Borrowed(url.as_str())
-    } else {
-        let mut sanitized = url.clone();
-        let _ = sanitized.set_username("");
-        let _ = sanitized.set_password(None);
-        Cow::Owned(sanitized.into())
-    }
 }

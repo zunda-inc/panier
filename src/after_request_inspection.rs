@@ -19,10 +19,6 @@ pub enum AfterRequestInspectionErrors {
     },
     #[error("Response body size exceeds limit {max_size_bytes}")]
     ResponseBodyLimitExceeded { max_size_bytes: u64 },
-    #[error("Response Content-Type is not valid for {expected_content_type}")]
-    InvalidResponseContentType {
-        expected_content_type: HttpResponseValidateContentType,
-    },
     #[error("Response content is not valid {expected_content_type}")]
     InvalidResponseContent {
         expected_content_type: HttpResponseValidateContentType,
@@ -91,41 +87,34 @@ pub fn validate_response_content_type(
     proxy: &Proxy,
     headers: &HeaderMap,
 ) -> Result<(), AfterRequestInspectionErrors> {
-    let validate_config = match &proxy.http_response_validate_content {
-        Some(config) => config,
-        None => return Ok(()),
+    let Some(validate_config) = &proxy.http_response_validate_content else {
+        return Ok(());
     };
-
-    let expected_content_type = match validate_config {
-        HttpResponseValidateContent::Json { .. } => HttpResponseValidateContentType::Json,
-        HttpResponseValidateContent::Xml { .. } => HttpResponseValidateContentType::Xml,
-    };
-    let invalid_ct = || AfterRequestInspectionErrors::InvalidResponseContentType {
-        expected_content_type: expected_content_type.clone(),
-    };
-
-    let mut ct_values = headers.get_all(header::CONTENT_TYPE).iter();
-    let raw_ct = ct_values
-        .next()
-        .filter(|_| ct_values.next().is_none())
-        .and_then(|v| v.to_str().ok())
-        .ok_or_else(invalid_ct)?;
-    let parsed: mime::Mime = raw_ct.parse().map_err(|_| invalid_ct())?;
-
-    let is_valid = match validate_config {
+    let (expected_content_type, subtype) = match validate_config {
         HttpResponseValidateContent::Json { .. } => {
-            ((parsed.type_() == mime::APPLICATION || parsed.type_() == mime::TEXT)
-                && parsed.subtype() == mime::JSON)
-                || parsed.suffix() == Some(mime::JSON)
+            (HttpResponseValidateContentType::Json, mime::JSON)
         }
         HttpResponseValidateContent::Xml { .. } => {
-            ((parsed.type_() == mime::APPLICATION || parsed.type_() == mime::TEXT)
-                && parsed.subtype() == mime::XML)
-                || parsed.suffix() == Some(mime::XML)
+            (HttpResponseValidateContentType::Xml, mime::XML)
         }
     };
 
-    if is_valid { Ok(()) } else { Err(invalid_ct()) }
+    let mut values = headers.get_all(header::CONTENT_TYPE).iter();
+    let is_valid = values
+        .next()
+        .filter(|_| values.next().is_none())
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<mime::Mime>().ok())
+        .is_some_and(|m| {
+            (matches!(m.type_(), mime::APPLICATION | mime::TEXT) && m.subtype() == subtype)
+                || m.suffix() == Some(subtype)
+        });
+
+    is_valid
+        .then_some(())
+        .ok_or(AfterRequestInspectionErrors::InvalidResponseContent {
+            expected_content_type,
+        })
 }
 
 pub fn validate_response_content(
@@ -184,12 +173,19 @@ fn validate_xml(body: &[u8], max_nodes: Option<u32>) -> Result<(), AfterRequestI
         expected_content_type: HttpResponseValidateContentType::Xml,
     };
 
-    let xml_str = decode_xml_bytes(body).ok_or_else(invalid_xml)?;
-    // `roxmltree` counts its implicit `Document` root container in `nodes_limit`, so offset by 1.
-    let nodes_limit = max_nodes.map_or(DEFAULT_MAX_NODES, |n| n.saturating_add(1));
+    // Trade-off: Only UTF-8 and BOM-prefixed UTF-16 (mandated by XML 1.0 §4.3.3) are decoded;
+    // legacy 8-bit encodings and DTDs (`allow_dtd: false`, blocking XXE / Billion Laughs) are rejected.
+    let xml_str = match encoding_rs::Encoding::for_bom(body) {
+        Some((enc, bom_len)) => {
+            enc.decode_without_bom_handling_and_without_replacement(&body[bom_len..])
+        }
+        None => std::str::from_utf8(body).ok().map(Cow::Borrowed),
+    }
+    .ok_or_else(invalid_xml)?;
+
+    // `roxmltree` counts its implicit `Document` container in `nodes_limit`, so offset by 1.
     let options = ParsingOptions {
-        allow_dtd: true,
-        nodes_limit,
+        nodes_limit: max_nodes.map_or(DEFAULT_MAX_NODES, |n| n.saturating_add(1)),
         ..ParsingOptions::default()
     };
 
@@ -201,65 +197,4 @@ fn validate_xml(body: &[u8], max_nodes: Option<u32>) -> Result<(), AfterRequestI
     })?;
 
     Ok(())
-}
-
-fn decode_xml_bytes(body: &[u8]) -> Option<Cow<'_, str>> {
-    if let Some((encoding, bom_len)) = encoding_rs::Encoding::for_bom(body) {
-        return encoding.decode_without_bom_handling_and_without_replacement(&body[bom_len..]);
-    }
-
-    if matches!(body, [0x00, b'<' | b' ' | b'\t' | b'\r' | b'\n', ..]) {
-        return encoding_rs::UTF_16BE.decode_without_bom_handling_and_without_replacement(body);
-    }
-    if matches!(body, [b'<' | b' ' | b'\t' | b'\r' | b'\n', 0x00, ..]) {
-        return encoding_rs::UTF_16LE.decode_without_bom_handling_and_without_replacement(body);
-    }
-
-    if let Some(encoding_res) = extract_xml_decl_encoding(body) {
-        let encoding = encoding_res.ok()?;
-        if !encoding.is_ascii_compatible() {
-            return None;
-        }
-        return encoding.decode_without_bom_handling_and_without_replacement(body);
-    }
-
-    std::str::from_utf8(body).ok().map(Cow::Borrowed)
-}
-
-fn extract_xml_decl_encoding(body: &[u8]) -> Option<Result<&'static encoding_rs::Encoding, ()>> {
-    let trimmed = body.trim_ascii_start();
-    let rest = trimmed.strip_prefix(b"<?xml")?;
-    if !rest
-        .first()
-        .is_some_and(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
-    {
-        return None;
-    }
-    let end = rest.windows(2).position(|w| w == b"?>")?;
-    let decl = std::str::from_utf8(&rest[..end]).ok()?;
-
-    let mut tail = decl;
-    while let Some(idx) = tail.find("encoding") {
-        let before_ok = idx == 0
-            || tail.as_bytes()[idx - 1].is_ascii_whitespace()
-            || matches!(tail.as_bytes()[idx - 1], b'"' | b'\'');
-        tail = &tail[idx + "encoding".len()..];
-        if !before_ok {
-            continue;
-        }
-        let after_eq = tail
-            .trim_ascii_start()
-            .strip_prefix('=')?
-            .trim_ascii_start();
-        let quote = after_eq.as_bytes().first().copied()?;
-        if quote != b'"' && quote != b'\'' {
-            return Some(Err(()));
-        }
-        let value_rest = &after_eq[1..];
-        let close = value_rest.find(quote as char)?;
-        let label = &value_rest[..close];
-        return Some(encoding_rs::Encoding::for_label(label.as_bytes()).ok_or(()));
-    }
-
-    None
 }

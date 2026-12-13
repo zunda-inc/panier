@@ -3,22 +3,35 @@ use crate::dns::build_hickory_resolver;
 use crate::http_errors::PanierHttpJsonError;
 use crate::request_handler::on_proxy_request;
 use crate::reqwest_dns_resolver::PanierReqwestDnsResolver;
-use crate::reqwest_redirect_policy::build_shared_reqwest_redirect_policy;
 use axum::http::StatusCode;
 use axum::routing::{any, get};
 use axum::{Extension, Json, Router};
 use hickory_resolver::Resolver;
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
 use log::info;
+use reqwest::dns::{Name, Resolve, Resolving};
+use reqwest::redirect::Policy;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(30);
-const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
-
 pub(crate) type ProxyClients = Arc<HashMap<String, reqwest::Client>>;
+
+tokio::task_local! {
+    pub(crate) static REQUEST_POLICY: (PanierReqwestDnsResolver, Policy);
+}
+
+struct TaskLocalDnsResolver;
+
+impl Resolve for TaskLocalDnsResolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        // Invoked synchronously on the request task before hyper spawns any background pool work.
+        match REQUEST_POLICY.try_with(|(dns, _)| dns.resolve(name)) {
+            Ok(fut) => fut,
+            Err(_) => Box::pin(async { Err(std::io::Error::other("missing request policy").into()) }),
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -26,17 +39,19 @@ pub struct AppState {
     pub resolver: Arc<Resolver<TokioRuntimeProvider>>,
 }
 
-pub(crate) fn build_proxy_client(
-    proxy: &Proxy,
-    resolver: Arc<Resolver<TokioRuntimeProvider>>,
-) -> reqwest::Client {
+fn build_proxy_client(proxy: &Proxy) -> reqwest::Client {
     let should_decompress = proxy.http_response_validate_content.is_some();
     reqwest::Client::builder()
-        .dns_resolver(PanierReqwestDnsResolver::new_shared(resolver))
-        .redirect(build_shared_reqwest_redirect_policy(proxy))
-        .connect_timeout(DEFAULT_CONNECT_TIMEOUT)
-        .read_timeout(DEFAULT_READ_TIMEOUT)
-        .timeout(DEFAULT_REQUEST_TIMEOUT)
+        .dns_resolver(TaskLocalDnsResolver)
+        .redirect(Policy::custom(|attempt| {
+            match REQUEST_POLICY.try_with(|(_, policy)| policy.redirect(attempt)) {
+                Ok(action) => action,
+                Err(_) => panic!("redirect policy evaluated outside REQUEST_POLICY scope"),
+            }
+        }))
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(60))
         .gzip(should_decompress)
         .brotli(should_decompress)
         .zstd(should_decompress)
@@ -51,12 +66,7 @@ pub fn build_router(state: AppState) -> Router {
             .config
             .proxies
             .iter()
-            .map(|(name, proxy)| {
-                (
-                    name.clone(),
-                    build_proxy_client(proxy, state.resolver.clone()),
-                )
-            })
+            .map(|(name, proxy)| (name.clone(), build_proxy_client(proxy)))
             .collect(),
     );
 
@@ -69,8 +79,6 @@ pub fn build_router(state: AppState) -> Router {
 }
 
 pub async fn start_server(config: &PanierConfig) -> Result<(), Box<dyn std::error::Error>> {
-    config.validate()?;
-
     // build our application with a route
     let app = build_router(AppState {
         config: Arc::new(config.clone()),
@@ -89,27 +97,16 @@ pub async fn start_server(config: &PanierConfig) -> Result<(), Box<dyn std::erro
 }
 
 async fn shutdown_signal() {
-    let ctrl_c = async {
-        tokio::signal::ctrl_c()
-            .await
-            .expect("failed to install Ctrl+C handler");
-    };
-
     #[cfg(unix)]
-    let terminate = async {
-        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("failed to install SIGTERM handler")
-            .recv()
-            .await;
-    };
-
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-
+    let mut sigterm =
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
+    #[cfg(unix)]
     tokio::select! {
-        _ = ctrl_c => {}
-        _ = terminate => {}
+        _ = tokio::signal::ctrl_c() => {}
+        _ = sigterm.recv() => {}
     }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
 
     info!("Shutdown signal received, stopping server gracefully.");
 }

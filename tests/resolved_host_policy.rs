@@ -15,6 +15,7 @@ use panier::config_host::ConfigHostName;
 use panier::resolved_host_policy::{
     ResolvedConfigHost, ResolvedConfigHostName, ResolvedHostPolicy, ResolvedHostPolicyError,
 };
+use rstest::rstest;
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
 use std::str::FromStr;
@@ -121,52 +122,44 @@ async fn test_from_config_hosts_resolves_hostnames_and_preserves_cidr_and_patter
     assert_eq!(policy.resolved_ips_for_host("unknown.example.com"), None);
 }
 
+#[rstest]
+#[case::unresolvable_in_allow_hosts(
+    Some(vec!["missing-allow.example.com"]),
+    None,
+    "missing-allow.example.com"
+)]
+#[case::unresolvable_in_deny_hosts(
+    None,
+    Some(vec!["missing-deny.example.com"]),
+    "missing-deny.example.com"
+)]
 #[tokio::test]
-async fn test_from_config_hosts_fails_closed_on_deny_transport_error_and_tolerates_allow_failure_or_nxdomain()
- {
+async fn test_from_config_hosts_returns_failed_to_lookup_host(
+    #[case] allow_hosts: Option<Vec<&str>>,
+    #[case] deny_hosts: Option<Vec<&str>>,
+    #[case] expected_host: &str,
+) {
+    let proxy = build_proxy_with_hosts(allow_hosts, deny_hosts);
     let resolver = build_offline_resolver(DEFAULT_HOSTS_CONF);
 
-    // 1. Transport/resolver failure (`NoConnections`) on `deny_hosts` MUST fail closed.
-    let deny_fail_proxy = build_proxy_with_hosts(None, Some(vec!["missing-deny.example.com"]));
     let err = ResolvedHostPolicy::from_config_hosts(
-        deny_fail_proxy.allow_hosts.as_deref(),
-        deny_fail_proxy.deny_hosts.as_deref(),
+        proxy.allow_hosts.as_deref(),
+        proxy.deny_hosts.as_deref(),
         &resolver,
     )
     .await
     .unwrap_err();
     assert!(
         err.to_string()
-            .starts_with("Failed to lookup host missing-deny.example.com. Inner error: ")
+            .starts_with(&format!("Failed to lookup host {expected_host}. Inner error: "))
     );
     assert!(matches!(
         err,
         ResolvedHostPolicyError::FailedToLookupHost {
             host,
             inner_error: NetError::NoConnections,
-        } if host == "missing-deny.example.com"
+        } if host == expected_host
     ));
-
-    // 2. Lookup failure on one `allow_hosts` entry degrades to empty IPs without breaking healthy `allow_hosts`.
-    let partial_allow_proxy = build_proxy_with_hosts(
-        Some(vec!["missing-allow.example.com", "allowed.example.com"]),
-        None,
-    );
-    let policy = ResolvedHostPolicy::from_config_hosts(
-        partial_allow_proxy.allow_hosts.as_deref(),
-        partial_allow_proxy.deny_hosts.as_deref(),
-        &resolver,
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        policy.resolved_ips_for_host("missing-allow.example.com"),
-        None
-    );
-    assert_eq!(
-        policy.resolved_ips_for_host("allowed.example.com"),
-        Some([IpAddr::from_str("203.0.113.10").unwrap()].as_slice())
-    );
 }
 
 #[tokio::test]
