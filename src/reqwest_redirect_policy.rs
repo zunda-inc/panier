@@ -14,10 +14,6 @@ pub fn build_reqwest_redirect_policy(
     host_policy: Arc<ResolvedHostPolicy>,
     initial_request_method: &HttpMethods,
 ) -> Policy {
-    if !proxy.http_follow_redirects {
-        return Policy::none();
-    }
-
     let proxy = proxy.clone();
     let request_method = Arc::new(Mutex::new(initial_request_method.clone()));
 

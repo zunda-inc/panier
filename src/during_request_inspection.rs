@@ -56,35 +56,6 @@ pub fn check_is_allowed_ip_address_and_host(
     Ok(())
 }
 
-// Trade-off: After blocking if any resolved record hits `deny_hosts`, unallowed records (e.g. AAAA on IPv4-only allow CIDRs) are filtered out rather than rejecting the lookup.
-pub(crate) fn filter_allowed_ip_addresses_and_host(
-    host_policy: &ResolvedHostPolicy,
-    hostname: &str,
-    target_ips: &[IpAddr],
-) -> Result<Vec<IpAddr>, DuringRequestInspectionErrors> {
-    let mut allowed = target_ips.to_vec();
-    if let Some(allow_hosts) = &host_policy.allow_hosts
-        && !target_ips.is_empty()
-        && !is_hostname_pattern_matched_in_config_hosts(hostname, allow_hosts)
-    {
-        allowed.retain(|&ip| is_ip_matched_in_config_hosts(ip, allow_hosts));
-        if allowed.is_empty() {
-            check_is_allowed_ip_address_and_host(host_policy, hostname, target_ips)?;
-        }
-    }
-    for &ip_address in target_ips {
-        if host_policy
-            .deny_hosts
-            .as_deref()
-            .is_some_and(|deny| is_ip_matched_in_config_hosts(ip_address, deny))
-        {
-            return Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address });
-        }
-    }
-    check_is_allowed_ip_address_and_host(host_policy, hostname, &allowed)?;
-    Ok(allowed)
-}
-
 pub fn check_is_allowed_url_ip_literal(
     host_policy: &ResolvedHostPolicy,
     url: &Url,
@@ -127,7 +98,10 @@ pub fn check_is_allowed_http_methods_during_redirect(
     Ok(changing_to_http_method)
 }
 
-fn is_ip_matched_in_config_hosts(ip_address: IpAddr, config_hosts: &[ResolvedConfigHost]) -> bool {
+fn is_ip_matched_in_config_hosts(
+    ip_address: IpAddr,
+    config_hosts: &[ResolvedConfigHost],
+) -> bool {
     config_hosts.iter().any(|config_host| match config_host {
         ResolvedConfigHost::IpAddress(config_ip) => config_ip.is_ip_address_in_range(ip_address),
         ResolvedConfigHost::HostName(resolved_host_name) => {

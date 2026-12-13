@@ -7,7 +7,6 @@ use anyhow::Chain;
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use log::{debug, warn};
 
 pub fn map_before_request_inspection_error(err: &BeforeRequestInspectionErrors) -> Response {
     let status_code = match err {
@@ -19,8 +18,6 @@ pub fn map_before_request_inspection_error(err: &BeforeRequestInspectionErrors) 
         | BeforeRequestInspectionErrors::HostUnknown { .. } => StatusCode::BAD_REQUEST,
         BeforeRequestInspectionErrors::RequestBodyTooLarge { .. } => StatusCode::PAYLOAD_TOO_LARGE,
     };
-
-    debug!("Request rejected before upstream dispatch: {}", err);
 
     (
         status_code,
@@ -51,8 +48,6 @@ pub fn map_after_request_inspection_error(err: &AfterRequestInspectionErrors) ->
         | AfterRequestInspectionErrors::MaxNodesExceeded { .. } => StatusCode::BAD_GATEWAY,
     };
 
-    warn!("Upstream response rejected during inspection: {}", err);
-
     (
         status_code,
         Json(PanierHttpJsonError::new(Some(err.to_string()))),
@@ -73,8 +68,6 @@ pub fn map_after_request_inspection_results_when_error(
 }
 
 pub fn map_resolved_host_policy_error(err: &ResolvedHostPolicyError) -> Response {
-    warn!("Failed to resolve configured host policy: {}", err);
-
     let status_code = match err {
         ResolvedHostPolicyError::FailedToLookupHost { .. } => StatusCode::BAD_GATEWAY,
     };
@@ -89,8 +82,6 @@ pub fn map_resolved_host_policy_error(err: &ResolvedHostPolicyError) -> Response
 }
 
 pub fn map_during_request_inspection_error(err: &DuringRequestInspectionErrors) -> Response {
-    warn!("Request rejected during upstream inspection: {}", err);
-
     let (status_code, message) = match err {
         DuringRequestInspectionErrors::IPAddressNotAllowed { .. } => (
             StatusCode::FORBIDDEN,
@@ -120,8 +111,6 @@ pub fn map_upstream_reqwest_error(err: &reqwest::Error) -> Response {
             return map_during_request_inspection_error(during_err);
         }
     }
-
-    warn!("Upstream request failed: {}", err);
 
     let (status_code, message) = if err.is_timeout() {
         (StatusCode::GATEWAY_TIMEOUT, "Upstream request timed out")

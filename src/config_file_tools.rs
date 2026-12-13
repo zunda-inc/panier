@@ -23,11 +23,7 @@ pub fn merge_config(
         // Command line args or env variables should take priority
         listen: match &command.listen {
             Some(s) => ListenAddress::new(s)?,
-            None => config.listen.clone(),
-        },
-        log_level: match command.log_level {
-            Some(s) => s,
-            None => config.log_level,
+            None => config.listen,
         },
     })
 }

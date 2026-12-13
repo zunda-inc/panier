@@ -28,7 +28,6 @@ use axum::response::{IntoResponse, Response};
 use axum::{Json, debug_handler};
 use axum_valid::{Validated, ValidifyRejection};
 use http_body_util::{BodyDataStream, BodyExt, LengthLimitError, Limited};
-use log::{debug, info, warn};
 use serde::Deserialize;
 use std::sync::Arc;
 use url::Url;
@@ -66,7 +65,6 @@ pub async fn on_proxy_request(
     let proxy = match config.proxies.get(&proxy_name) {
         Some(s) => s,
         None => {
-            debug!("Requested unknown proxy profile `{}`", proxy_name);
             return (
                 StatusCode::NOT_FOUND,
                 Json(PanierHttpJsonError::new(Some(
@@ -81,7 +79,6 @@ pub async fn on_proxy_request(
     let http_method = match HttpMethods::try_from(&method) {
         Ok(o) => o,
         Err(e) => {
-            debug!("Unsupported HTTP method `{}`: {}", method, e);
             return (
                 StatusCode::BAD_REQUEST,
                 Json(PanierHttpJsonError::new(Some(e.to_string()))),
@@ -200,19 +197,10 @@ pub async fn on_proxy_request(
             StatusCode::NO_CONTENT | StatusCode::RESET_CONTENT | StatusCode::NOT_MODIFIED
         );
 
-    let should_validate_content = proxy.http_response_validate_content.is_some()
+    let response_body = if proxy.http_response_validate_content.is_some()
         && parts.status.is_success()
-        && !has_no_message_body;
-
-    let response_body = if has_no_message_body {
-        if matches!(
-            parts.status,
-            StatusCode::NO_CONTENT | StatusCode::RESET_CONTENT
-        ) {
-            response_headers.remove(header::CONTENT_LENGTH);
-        }
-        Body::empty()
-    } else if should_validate_content {
+        && !has_no_message_body
+    {
         if let Err(err) = validate_response_content_type(proxy, &parts.headers) {
             return map_after_request_inspection_error(&err);
         }
@@ -234,7 +222,6 @@ pub async fn on_proxy_request(
                 if let Some(req_err) = err.downcast_ref::<reqwest::Error>() {
                     return map_upstream_reqwest_error(req_err);
                 }
-                warn!("Failed to read upstream response body: {}", err);
                 return (
                     StatusCode::BAD_GATEWAY,
                     Json(PanierHttpJsonError::new(Some(
@@ -261,15 +248,6 @@ pub async fn on_proxy_request(
             None => Body::new(upstream_body),
         }
     };
-
-    // Trade-off: Log only the target host (omitting path/query/userinfo) so tokens or credentials in `?req=` never leak to logs.
-    info!(
-        "proxy={} method={} host={} status={}",
-        proxy_name,
-        http_method,
-        query_params.req.host_str().unwrap_or("-"),
-        parts.status.as_u16()
-    );
 
     (parts.status, response_headers, response_body).into_response()
 }

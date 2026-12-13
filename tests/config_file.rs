@@ -1,5 +1,4 @@
 use bytesize::ByteSize;
-use log::LevelFilter;
 use panier::config_file::{
     HttpMethods, HttpResponseValidateContent, PanierConfig, Protocol, Proxy,
 };
@@ -14,24 +13,20 @@ fn test_panier_config_default() {
 
     assert!(config.proxies.is_empty());
     assert_eq!(config.listen, ListenAddress::new("0.0.0.0:8080").unwrap());
-    assert_eq!(config.log_level, LevelFilter::Info);
 }
 
 #[rstest]
-#[case::empty_string("", "0.0.0.0:8080", LevelFilter::Info)]
-#[case::empty_object("{}", "0.0.0.0:8080", LevelFilter::Info)]
-#[case::custom_listen("listen: \"[::1]:8443\"\n", "[::1]:8443", LevelFilter::Info)]
-#[case::custom_log_level("log_level: debug\n", "0.0.0.0:8080", LevelFilter::Debug)]
+#[case::empty_string("", "0.0.0.0:8080")]
+#[case::empty_object("{}", "0.0.0.0:8080")]
+#[case::custom_listen("listen: \"[::1]:8443\"\n", "[::1]:8443")]
 fn test_deserialize_partial_panier_config_uses_defaults(
     #[case] yaml: &str,
     #[case] expected_listen: &str,
-    #[case] expected_log_level: LevelFilter,
 ) {
     let config: PanierConfig = yaml_serde::from_str(yaml).unwrap();
 
     assert!(config.proxies.is_empty());
     assert_eq!(config.listen, ListenAddress::new(expected_listen).unwrap());
-    assert_eq!(config.log_level, expected_log_level);
 }
 
 #[test]
@@ -44,7 +39,6 @@ fn test_deserialize_empty_proxy_sets_all_fields_to_none() {
 fn test_deserialize_full_panier_config() {
     let yaml = r#"
 listen: "127.0.0.1:3128"
-log_level: debug
 proxies:
   api_gateway:
     allow_protocols: [https]
@@ -56,7 +50,6 @@ proxies:
     http_allow_methods: [get, post]
     http_deny_methods: [trace]
     http_request_size_limit: "2MB"
-    http_follow_redirects: false
     http_max_redirects: 3
     http_request_pass_headers: ["Accept", "Content-Type"]
     http_request_drop_headers: ["Authorization"]
@@ -78,7 +71,6 @@ proxies:
 
     let expected = PanierConfig {
         listen: ListenAddress::new("127.0.0.1:3128").unwrap(),
-        log_level: LevelFilter::Debug,
         proxies: HashMap::from([
             (
                 "api_gateway".to_string(),
@@ -98,7 +90,6 @@ proxies:
                     http_allow_methods: Some(vec![HttpMethods::GET, HttpMethods::POST]),
                     http_deny_methods: Some(vec![HttpMethods::TRACE]),
                     http_request_size_limit: Some(ByteSize::mb(2)),
-                    http_follow_redirects: false,
                     http_max_redirects: 3,
                     http_request_pass_headers: Some(vec![
                         "Accept".to_string(),
@@ -180,26 +171,11 @@ fn test_deserialize_validate_content_invalid_fails(#[case] yaml: &str) {
 
 #[rstest]
 #[case::invalid_listen("listen: \"localhost:8080\"\n")]
-#[case::invalid_log_level("log_level: verbose\n")]
 #[case::null_proxy("proxies:\n  default: null\n")]
 #[case::invalid_size("proxies:\n  p:\n    http_request_size_limit: \"invalid\"\n")]
 #[case::invalid_host("proxies:\n  p:\n    allow_hosts: [\"https://example.com\"]\n")]
 #[case::unknown_root_field("listen_addr: \"127.0.0.1:8080\"\n")]
 #[case::unknown_proxy_field("proxies:\n  p:\n    deny_host: [\"example.com\"]\n")]
-#[case::empty_proxy_name("proxies:\n  \"\": {}\n")]
-#[case::slash_in_proxy_name("proxies:\n  \"v1/api\": {}\n")]
-#[case::dotdot_proxy_name("proxies:\n  \"..\": {}\n")]
-#[case::whitespace_in_proxy_name("proxies:\n  \"my proxy\": {}\n")]
-#[case::status_code_999("proxies:\n  p:\n    http_response_allow_status_codes: [999]\n")]
-#[case::status_code_600("proxies:\n  p:\n    http_response_deny_status_codes: [600]\n")]
-#[case::status_code_below_100("proxies:\n  p:\n    http_response_allow_status_codes: [99]\n")]
-#[case::empty_header_name("proxies:\n  p:\n    http_request_pass_headers: [\"\"]\n")]
-#[case::invalid_header_name_space(
-    "proxies:\n  p:\n    http_request_drop_headers: [\"Bad Header\"]\n"
-)]
-#[case::invalid_response_header_name_colon(
-    "proxies:\n  p:\n    http_response_pass_headers: [\"X-Bad:Header\"]\n"
-)]
 fn test_deserialize_invalid_panier_config_fails(#[case] yaml: &str) {
     assert!(yaml_serde::from_str::<PanierConfig>(yaml).is_err());
 }

@@ -5,7 +5,6 @@ use jiter::JsonErrorType;
 use jiter::serde::JiterDeserializer;
 use roxmltree::ParsingOptions;
 use serde::de::DeserializeSeed;
-use std::borrow::Cow;
 use thiserror::Error;
 
 #[derive(Error, Debug, PartialEq)]
@@ -173,26 +172,17 @@ fn validate_xml(body: &[u8], max_nodes: Option<u32>) -> Result<(), AfterRequestI
         expected_content_type: HttpResponseValidateContentType::Xml,
     };
 
-    // Trade-off: Only UTF-8 and BOM-prefixed UTF-16 (mandated by XML 1.0 §4.3.3) are decoded;
-    // legacy 8-bit encodings and DTDs (`allow_dtd: false`, blocking XXE / Billion Laughs) are rejected.
-    let xml_str = match encoding_rs::Encoding::for_bom(body) {
-        Some((enc, bom_len)) => {
-            enc.decode_without_bom_handling_and_without_replacement(&body[bom_len..])
-        }
-        None => std::str::from_utf8(body).ok().map(Cow::Borrowed),
-    }
-    .ok_or_else(invalid_xml)?;
-
-    // `roxmltree` counts its implicit `Document` container in `nodes_limit`, so offset by 1.
+    let xml_str = std::str::from_utf8(body).map_err(|_| invalid_xml())?;
+    let max_nodes = max_nodes.unwrap_or(DEFAULT_MAX_NODES);
     let options = ParsingOptions {
-        nodes_limit: max_nodes.map_or(DEFAULT_MAX_NODES, |n| n.saturating_add(1)),
+        nodes_limit: max_nodes,
         ..ParsingOptions::default()
     };
 
-    roxmltree::Document::parse_with_options(&xml_str, options).map_err(|err| match err {
-        roxmltree::Error::NodesLimitReached => AfterRequestInspectionErrors::MaxNodesExceeded {
-            max_nodes: max_nodes.unwrap_or(DEFAULT_MAX_NODES),
-        },
+    roxmltree::Document::parse_with_options(xml_str, options).map_err(|err| match err {
+        roxmltree::Error::NodesLimitReached => {
+            AfterRequestInspectionErrors::MaxNodesExceeded { max_nodes }
+        }
         _ => invalid_xml(),
     })?;
 

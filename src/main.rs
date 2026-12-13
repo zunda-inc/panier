@@ -2,7 +2,7 @@ use clap::Parser;
 use log::{error, info};
 use panier::commands::PanierCommands;
 use panier::config_file_tools::{merge_config, parse_config_file};
-use panier::logger::{initialize_default_logger, set_loglevel_by_config};
+use panier::logger::initialize_default_logger;
 use panier::server::start_server;
 use std::process::ExitCode;
 
@@ -31,13 +31,11 @@ async fn main() -> ExitCode {
     };
 
     // Configuration check only mode
-    // Validate before applying `log_level` so `log_level: warn` / `error` does not suppress this output.
+    // If there is an error, it won't come here.
     if command.check_config {
         info!("Your configuration is valid.");
         return ExitCode::SUCCESS;
     }
-
-    set_loglevel_by_config(&config);
 
     match start_server(&config).await {
         Ok(_) => {}

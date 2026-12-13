@@ -1,4 +1,3 @@
-use hickory_resolver::proto::rr::Name;
 use ipnet::IpNet;
 use regex::Regex;
 use serde::Deserialize;
@@ -31,11 +30,10 @@ pub struct ConfigHostNamePattern {
     pattern: WildMatch,
 }
 
-// Trade-off: Leading underscores are permitted on non-TLD labels (e.g. `_mta-sts.example.com`); single-label service names must start alphanumeric.
-static HOST_NAME_PATTERN: &str = r"^(([a-zA-Z0-9_]|[a-zA-Z0-9_][a-zA-Z0-9\-_]*[a-zA-Z0-9_])\.)*([A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9\-]*[A-Za-z0-9])$";
+static HOST_NAME_PATTERN: &str = r"^(([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9\-\_]*[a-zA-Z0-9])\.)*([A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9\-]*[A-Za-z0-9])$";
 static HOST_NAME_PATTERN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(HOST_NAME_PATTERN).unwrap());
-static HOST_NAME_WILD_PATTERN: &str = r"^(([a-zA-Z0-9_*?]|[a-zA-Z0-9_*?][a-zA-Z0-9\-_*?]*[a-zA-Z0-9_*?])\.)*([A-Za-z0-9*?]|[A-Za-z0-9*?][A-Za-z0-9\-*?]*[A-Za-z0-9*?])$";
+static HOST_NAME_WILD_PATTERN: &str = r"^(([a-zA-Z0-9*?]|[a-zA-Z0-9*?][a-zA-Z0-9\-_*?]*[a-zA-Z0-9*?])\.)*([A-Za-z0-9*?]|[A-Za-z0-9*?][A-Za-z0-9\-*?]*[A-Za-z0-9*?])$";
 static HOST_NAME_WILD_PATTERN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(HOST_NAME_WILD_PATTERN).unwrap());
 
@@ -71,10 +69,7 @@ impl ConfigHostName {
         let trimmed = host.as_ref().trim();
         let host = trimmed.strip_suffix('.').unwrap_or(trimmed);
 
-        if parse_ip_net(host).is_none()
-            && HOST_NAME_PATTERN_RE.is_match(host)
-            && Name::from_ascii(host).is_ok()
-        {
+        if parse_ip_net(host).is_none() && HOST_NAME_PATTERN_RE.is_match(host) {
             Ok(Self {
                 host: host.to_string(),
             })
@@ -109,7 +104,6 @@ impl ConfigHostNamePattern {
         if parse_ip_net(pattern).is_none()
             && !HOST_NAME_PATTERN_RE.is_match(pattern)
             && HOST_NAME_WILD_PATTERN_RE.is_match(pattern)
-            && Name::from_ascii(pattern.replace(['*', '?'], "a")).is_ok()
         {
             Ok(Self {
                 pattern: WildMatch::new_case_insensitive(pattern),

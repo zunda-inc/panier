@@ -29,264 +29,262 @@ fn chunked_reqwest_body(data: &'static [u8]) -> reqwest::Body {
     reqwest::Body::wrap_stream(Body::from(Bytes::from_static(data)).into_data_stream())
 }
 
+async fn echo_handler(
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> impl axum::response::IntoResponse {
+    let forwarded = headers
+        .get("x-pass")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let content_length = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("<none>")
+        .to_string();
+    let transfer_encoding = headers
+        .get(header::TRANSFER_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("<none>")
+        .to_string();
+    let proxy_auth_present = headers.contains_key(header::PROXY_AUTHORIZATION);
+    let custom_hop_present = headers.contains_key("x-custom-hop");
+    let dropped_present = headers.contains_key("x-drop");
+    (
+        StatusCode::OK,
+        [
+            ("x-upstream-keep", "kept".to_string()),
+            ("x-upstream-drop", "dropped".to_string()),
+            ("x-received-pass", forwarded),
+            ("x-received-host", host),
+            ("x-received-content-length", content_length),
+            ("x-received-transfer-encoding", transfer_encoding),
+            (
+                "x-received-proxy-auth",
+                (if proxy_auth_present { "yes" } else { "no" }).to_string(),
+            ),
+            (
+                "x-received-custom-hop",
+                (if custom_hop_present { "yes" } else { "no" }).to_string(),
+            ),
+            ("x-upstream-peer-port", peer.port().to_string()),
+            (
+                "x-received-drop",
+                (if dropped_present { "yes" } else { "no" }).to_string(),
+            ),
+        ],
+        body,
+    )
+}
+
 async fn spawn_mock_origin() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
 
-    let app =
-        Router::new()
-            .route(
-                "/echo",
-                post(
-                    |ConnectInfo(peer): ConnectInfo<SocketAddr>,
-                     headers: HeaderMap,
-                     body: Bytes| async move {
-                        let forwarded = headers
-                            .get("x-pass")
-                            .and_then(|v| v.to_str().ok())
-                            .unwrap_or("")
-                            .to_string();
-                        let host = headers
-                            .get(header::HOST)
-                            .and_then(|v| v.to_str().ok())
-                            .unwrap_or("")
-                            .to_string();
-                        let content_length = headers
-                            .get(header::CONTENT_LENGTH)
-                            .and_then(|v| v.to_str().ok())
-                            .unwrap_or("<none>")
-                            .to_string();
-                        let transfer_encoding = headers
-                            .get(header::TRANSFER_ENCODING)
-                            .and_then(|v| v.to_str().ok())
-                            .unwrap_or("<none>")
-                            .to_string();
-                        let proxy_auth_present = headers.contains_key(header::PROXY_AUTHORIZATION);
-                        let custom_hop_present = headers.contains_key("x-custom-hop");
-                        let dropped_present = headers.contains_key("x-drop");
-                        (
-                            StatusCode::OK,
-                            [
-                                ("x-upstream-keep", "kept".to_string()),
-                                ("x-upstream-drop", "dropped".to_string()),
-                                ("x-received-pass", forwarded),
-                                ("x-received-host", host),
-                                ("x-received-content-length", content_length),
-                                ("x-received-transfer-encoding", transfer_encoding),
-                                (
-                                    "x-received-proxy-auth",
-                                    (if proxy_auth_present { "yes" } else { "no" }).to_string(),
-                                ),
-                                (
-                                    "x-received-custom-hop",
-                                    (if custom_hop_present { "yes" } else { "no" }).to_string(),
-                                ),
-                                ("x-upstream-peer-port", peer.port().to_string()),
-                                (
-                                    "x-received-drop",
-                                    (if dropped_present { "yes" } else { "no" }).to_string(),
-                                ),
-                            ],
-                            body,
-                        )
-                    },
-                ),
-            )
-            .route(
-                "/forbidden-status",
-                get(|| async { (StatusCode::IM_A_TEAPOT, "nope") }),
-            )
-            .route(
-                "/large-known",
-                get(|| async { (StatusCode::OK, "0123456789ABCDEF") }),
-            )
-            .route(
-                "/large-chunked",
-                get(|| async { chunked_axum_body(b"0123456789ABCDEF") }),
-            )
-            .route(
-                "/json-valid",
-                get(|| async {
-                    (
-                        StatusCode::OK,
-                        [(header::CONTENT_TYPE, "application/json")],
-                        r#"{"ok": [1, 2]}"#,
-                    )
-                }),
-            )
-            .route(
-                "/json-chunked-valid",
-                get(|| async {
-                    (
-                        StatusCode::OK,
-                        [(header::CONTENT_TYPE, "application/json")],
-                        chunked_axum_body(br#"{"ok": [1, 2]}"#),
-                    )
-                }),
-            )
-            .route(
-                "/json-invalid",
-                get(|| async {
-                    (
-                        StatusCode::OK,
-                        [(header::CONTENT_TYPE, "application/json")],
-                        r#"{"ok": bad}"#,
-                    )
-                }),
-            )
-            .route(
-                "/json-chunked-large",
-                get(|| async {
-                    (
-                        StatusCode::OK,
-                        [(header::CONTENT_TYPE, "application/json")],
-                        chunked_axum_body(br#"{"payload": "0123456789ABCDEF"}"#),
-                    )
-                }),
-            )
-            .route(
-                "/json-as-html",
-                get(|| async {
-                    (
-                        StatusCode::OK,
-                        [(header::CONTENT_TYPE, "text/html")],
-                        r#""<script>alert(1)</script>""#,
-                    )
-                }),
-            )
-            .route(
-                "/upstream-not-found-text",
-                get(|| async {
-                    (
-                        StatusCode::NOT_FOUND,
-                        [(header::CONTENT_TYPE, "text/plain")],
-                        "resource not found",
-                    )
-                }),
-            )
-            .route(
-                "/reset-content",
-                get(|| async { StatusCode::RESET_CONTENT }),
-            )
-            .route(
-                "/zstd-bomb",
-                get(|| async {
-                    let mut payload = vec![
-                        40, 181, 47, 253, 4, 104, 84, 0, 0, 16, 91, 32, 1, 0, 251, 255, 57, 192, 2,
-                    ];
-                    for _ in 0..87 {
-                        payload.extend_from_slice(&[2, 0, 16, 32]);
-                    }
-                    payload.extend_from_slice(&[17, 0, 0, 32, 93, 82, 130, 169, 49]);
-                    (
-                        StatusCode::OK,
-                        [
-                            (header::CONTENT_TYPE, "application/json"),
-                            (header::CONTENT_ENCODING, "zstd"),
-                        ],
-                        Bytes::from(payload),
-                    )
-                }),
-            )
-            .route(
-                "/redirect-ok",
-                get(move || async move {
-                    (
-                        StatusCode::FOUND,
-                        [(
-                            header::LOCATION,
-                            format!("http://allowed.example.test:{port}/json-valid"),
-                        )],
-                    )
-                })
-                .post(move || async move {
-                    (
-                        StatusCode::FOUND,
-                        [(
-                            header::LOCATION,
-                            format!("http://allowed.example.test:{port}/json-valid"),
-                        )],
-                    )
-                }),
-            )
-            .route(
-                "/redirect-denied-host",
-                get(move || async move {
-                    (
-                        StatusCode::FOUND,
-                        [(
-                            header::LOCATION,
-                            format!("http://evil.example.test:{port}/json-valid"),
-                        )],
-                    )
-                }),
-            )
-            .route(
-                "/redirect-denied-ip",
-                get(move || async move {
-                    (
-                        StatusCode::FOUND,
-                        [(
-                            header::LOCATION,
-                            format!("http://10.0.0.5:{port}/json-valid"),
-                        )],
-                    )
-                }),
-            )
-            .route(
-                "/redirect-loop",
-                get(move || async move {
-                    (
-                        StatusCode::FOUND,
-                        [(
-                            header::LOCATION,
-                            format!("http://redirect.example.test:{port}/redirect-loop"),
-                        )],
-                    )
-                }),
-            )
-            .route(
-                "/echo-auth",
-                get(|headers: HeaderMap| async move {
-                    let auth = headers
-                        .get(header::AUTHORIZATION)
-                        .and_then(|v| v.to_str().ok())
-                        .unwrap_or("<none>")
-                        .to_string();
-                    (StatusCode::OK, auth)
-                }),
-            )
-            .route(
-                "/redirect-with-userinfo",
-                get(move || async move {
-                    (
-                        StatusCode::FOUND,
-                        [(
-                            header::LOCATION,
-                            format!("http://user:secret@allowed.example.test:{port}/echo-auth"),
-                        )],
-                    )
-                }),
-            )
-            .route("/no-content", get(|| async { StatusCode::NO_CONTENT }))
-            .route(
-                "/json-gzip-valid",
-                get(|| async {
-                    // gzip-compressed `{"ok":true}`
-                    const GZIP_JSON: &[u8] = &[
-                        31, 139, 8, 0, 0, 0, 0, 0, 0, 255, 171, 86, 202, 207, 86, 178, 42, 41, 42,
-                        77, 173, 5, 0, 144, 95, 212, 167, 11, 0, 0, 0,
-                    ];
-                    (
-                        StatusCode::OK,
-                        [
-                            (header::CONTENT_TYPE, "application/json"),
-                            (header::CONTENT_ENCODING, "gzip"),
-                        ],
-                        Bytes::from_static(GZIP_JSON),
-                    )
-                }),
-            );
+    let app = Router::new()
+        .route("/echo", post(echo_handler))
+        .route(
+            "/forbidden-status",
+            get(|| async { (StatusCode::IM_A_TEAPOT, "nope") }),
+        )
+        .route(
+            "/large-known",
+            get(|| async { (StatusCode::OK, "0123456789ABCDEF") }),
+        )
+        .route(
+            "/large-chunked",
+            get(|| async { chunked_axum_body(b"0123456789ABCDEF") }),
+        )
+        .route(
+            "/json-valid",
+            get(|| async {
+                (
+                    StatusCode::OK,
+                    [(header::CONTENT_TYPE, "application/json")],
+                    r#"{"ok": [1, 2]}"#,
+                )
+            }),
+        )
+        .route(
+            "/json-chunked-valid",
+            get(|| async {
+                (
+                    StatusCode::OK,
+                    [(header::CONTENT_TYPE, "application/json")],
+                    chunked_axum_body(br#"{"ok": [1, 2]}"#),
+                )
+            }),
+        )
+        .route(
+            "/json-invalid",
+            get(|| async {
+                (
+                    StatusCode::OK,
+                    [(header::CONTENT_TYPE, "application/json")],
+                    r#"{"ok": bad}"#,
+                )
+            }),
+        )
+        .route(
+            "/json-chunked-large",
+            get(|| async {
+                (
+                    StatusCode::OK,
+                    [(header::CONTENT_TYPE, "application/json")],
+                    chunked_axum_body(br#"{"payload": "0123456789ABCDEF"}"#),
+                )
+            }),
+        )
+        .route(
+            "/json-as-html",
+            get(|| async {
+                (
+                    StatusCode::OK,
+                    [(header::CONTENT_TYPE, "text/html")],
+                    r#""<script>alert(1)</script>""#,
+                )
+            }),
+        )
+        .route(
+            "/upstream-not-found-text",
+            get(|| async {
+                (
+                    StatusCode::NOT_FOUND,
+                    [(header::CONTENT_TYPE, "text/plain")],
+                    "resource not found",
+                )
+            }),
+        )
+        .route(
+            "/reset-content",
+            get(|| async { StatusCode::RESET_CONTENT }),
+        )
+        .route(
+            "/zstd-bomb",
+            get(|| async {
+                let mut payload = vec![
+                    40, 181, 47, 253, 4, 104, 84, 0, 0, 16, 91, 32, 1, 0, 251, 255, 57, 192, 2,
+                ];
+                for _ in 0..87 {
+                    payload.extend_from_slice(&[2, 0, 16, 32]);
+                }
+                payload.extend_from_slice(&[17, 0, 0, 32, 93, 82, 130, 169, 49]);
+                (
+                    StatusCode::OK,
+                    [
+                        (header::CONTENT_TYPE, "application/json"),
+                        (header::CONTENT_ENCODING, "zstd"),
+                    ],
+                    Bytes::from(payload),
+                )
+            }),
+        )
+        .route(
+            "/redirect-ok",
+            get(move || async move {
+                (
+                    StatusCode::FOUND,
+                    [(
+                        header::LOCATION,
+                        format!("http://allowed.example.test:{port}/json-valid"),
+                    )],
+                )
+            })
+            .post(move || async move {
+                (
+                    StatusCode::FOUND,
+                    [(
+                        header::LOCATION,
+                        format!("http://allowed.example.test:{port}/json-valid"),
+                    )],
+                )
+            }),
+        )
+        .route(
+            "/redirect-denied-host",
+            get(move || async move {
+                (
+                    StatusCode::FOUND,
+                    [(
+                        header::LOCATION,
+                        format!("http://evil.example.test:{port}/json-valid"),
+                    )],
+                )
+            }),
+        )
+        .route(
+            "/redirect-denied-ip",
+            get(move || async move {
+                (
+                    StatusCode::FOUND,
+                    [(
+                        header::LOCATION,
+                        format!("http://10.0.0.5:{port}/json-valid"),
+                    )],
+                )
+            }),
+        )
+        .route(
+            "/redirect-loop",
+            get(move || async move {
+                (
+                    StatusCode::FOUND,
+                    [(
+                        header::LOCATION,
+                        format!("http://redirect.example.test:{port}/redirect-loop"),
+                    )],
+                )
+            }),
+        )
+        .route(
+            "/echo-auth",
+            get(|headers: HeaderMap| async move {
+                let auth = headers
+                    .get(header::AUTHORIZATION)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("<none>")
+                    .to_string();
+                (StatusCode::OK, auth)
+            }),
+        )
+        .route(
+            "/redirect-with-userinfo",
+            get(move || async move {
+                (
+                    StatusCode::FOUND,
+                    [(
+                        header::LOCATION,
+                        format!("http://user:secret@allowed.example.test:{port}/echo-auth"),
+                    )],
+                )
+            }),
+        )
+        .route("/no-content", get(|| async { StatusCode::NO_CONTENT }))
+        .route(
+            "/json-gzip-valid",
+            get(|| async {
+                // gzip-compressed `{"ok":true}`
+                const GZIP_JSON: &[u8] = &[
+                    31, 139, 8, 0, 0, 0, 0, 0, 0, 255, 171, 86, 202, 207, 86, 178, 42, 41, 42, 77,
+                    173, 5, 0, 144, 95, 212, 167, 11, 0, 0, 0,
+                ];
+                (
+                    StatusCode::OK,
+                    [
+                        (header::CONTENT_TYPE, "application/json"),
+                        (header::CONTENT_ENCODING, "gzip"),
+                    ],
+                    Bytes::from_static(GZIP_JSON),
+                )
+            }),
+        );
 
     tokio::spawn(async move {
         axum::serve(
@@ -997,12 +995,10 @@ async fn test_proxy_strips_hop_by_hop_preserves_content_length_and_reuses_client
 }
 
 #[tokio::test]
-async fn test_proxy_validates_content_type_blocks_decompression_bomb_and_preserves_non_2xx_and_redirects()
- {
+async fn test_proxy_validates_content_type_blocks_decompression_bomb_and_preserves_non_2xx() {
     let origin_port = spawn_mock_origin().await;
 
     let unbounded_json_proxy = Proxy {
-        http_follow_redirects: false,
         http_response_validate_content: Some(HttpResponseValidateContent::Json {
             max_nest_depth: Some(4),
         }),
@@ -1011,10 +1007,7 @@ async fn test_proxy_validates_content_type_blocks_decompression_bomb_and_preserv
 
     let panier_port =
         spawn_panier_server(HashMap::from([("json".to_string(), unbounded_json_proxy)])).await;
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap();
+    let client = reqwest::Client::new();
 
     // 1. Valid JSON string served as `Content-Type: text/html` -> 502 Bad Gateway
     let html_resp = client
@@ -1072,22 +1065,6 @@ async fn test_proxy_validates_content_type_blocks_decompression_bomb_and_preserv
         .await
         .unwrap();
     assert_eq!(reset_resp.status(), StatusCode::RESET_CONTENT);
-
-    // 5. `http_follow_redirects: false` returns upstream 302 + Location as-is
-    let redir_passthrough = client
-        .get(proxy_url(
-            panier_port,
-            "json",
-            &format!("http://redirect.example.test:{origin_port}/redirect-ok"),
-        ))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(redir_passthrough.status(), StatusCode::FOUND);
-    assert_eq!(
-        redir_passthrough.headers()[header::LOCATION],
-        format!("http://allowed.example.test:{origin_port}/json-valid")
-    );
 }
 
 #[tokio::test(start_paused = true)]

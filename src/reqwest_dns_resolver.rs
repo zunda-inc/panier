@@ -1,4 +1,4 @@
-use crate::during_request_inspection::filter_allowed_ip_addresses_and_host;
+use crate::during_request_inspection::check_is_allowed_ip_address_and_host;
 use crate::resolved_host_policy::ResolvedHostPolicy;
 use hickory_resolver::Resolver;
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
@@ -42,10 +42,9 @@ impl Resolve for PanierReqwestDnsResolver {
                 };
 
             // Trade-off: `name` is passed so matching `allow_hosts` wildcards can skip allow-list IP checks (while `deny_hosts` IPs still apply).
-            let allowed_ips =
-                filter_allowed_ip_addresses_and_host(&inner.host_policy, name.as_str(), &target_ips)?;
+            check_is_allowed_ip_address_and_host(&inner.host_policy, name.as_str(), &target_ips)?;
 
-            let addrs: Addrs = Box::new(allowed_ips.into_iter().map(|ip| SocketAddr::new(ip, 0)));
+            let addrs: Addrs = Box::new(target_ips.into_iter().map(|ip| SocketAddr::new(ip, 0)));
 
             Ok(addrs)
         })

@@ -8,7 +8,6 @@ use axum::routing::{any, get};
 use axum::{Extension, Json, Router};
 use hickory_resolver::Resolver;
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
-use log::info;
 use reqwest::dns::{Name, Resolve, Resolving};
 use reqwest::redirect::Policy;
 use std::collections::HashMap;
@@ -28,7 +27,9 @@ impl Resolve for TaskLocalDnsResolver {
         // Invoked synchronously on the request task before hyper spawns any background pool work.
         match REQUEST_POLICY.try_with(|(dns, _)| dns.resolve(name)) {
             Ok(fut) => fut,
-            Err(_) => Box::pin(async { Err(std::io::Error::other("missing request policy").into()) }),
+            Err(_) => {
+                Box::pin(async { Err(std::io::Error::other("missing request policy").into()) })
+            }
         }
     }
 }
@@ -44,10 +45,10 @@ fn build_proxy_client(proxy: &Proxy) -> reqwest::Client {
     reqwest::Client::builder()
         .dns_resolver(TaskLocalDnsResolver)
         .redirect(Policy::custom(|attempt| {
-            match REQUEST_POLICY.try_with(|(_, policy)| policy.redirect(attempt)) {
-                Ok(action) => action,
-                Err(_) => panic!("redirect policy evaluated outside REQUEST_POLICY scope"),
-            }
+            let mut attempt = Some(attempt);
+            REQUEST_POLICY
+                .try_with(|(_, policy)| policy.redirect(attempt.take().unwrap()))
+                .unwrap_or_else(|_| attempt.unwrap().error("missing request policy"))
         }))
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(30))
@@ -85,9 +86,7 @@ pub async fn start_server(config: &PanierConfig) -> Result<(), Box<dyn std::erro
         resolver: Arc::new(build_hickory_resolver()?),
     });
 
-    let listen_addr = config.listen.to_str();
-    let listener = tokio::net::TcpListener::bind(&listen_addr).await?;
-    info!("Listening on {}", listen_addr);
+    let listener = tokio::net::TcpListener::bind(config.listen.to_str()).await?;
 
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
@@ -107,8 +106,6 @@ async fn shutdown_signal() {
     }
     #[cfg(not(unix))]
     let _ = tokio::signal::ctrl_c().await;
-
-    info!("Shutdown signal received, stopping server gracefully.");
 }
 
 #[derive(serde::Serialize)]

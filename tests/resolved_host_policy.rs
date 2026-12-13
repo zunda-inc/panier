@@ -149,10 +149,9 @@ async fn test_from_config_hosts_returns_failed_to_lookup_host(
     )
     .await
     .unwrap_err();
-    assert!(
-        err.to_string()
-            .starts_with(&format!("Failed to lookup host {expected_host}. Inner error: "))
-    );
+    assert!(err.to_string().starts_with(&format!(
+        "Failed to lookup host {expected_host}. Inner error: "
+    )));
     assert!(matches!(
         err,
         ResolvedHostPolicyError::FailedToLookupHost {
