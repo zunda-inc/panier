@@ -49,10 +49,10 @@ fn filter_headers(
     let mut filtered = HeaderMap::new();
 
     for (name, value) in headers {
-        let name_str = name.as_str();
-        if !is_hop_by_hop_header(name_str, headers)
-            && is_header_allowed(name_str, pass_headers, drop_headers)
-        {
+        if is_hop_by_hop_header(name.as_str(), headers) {
+            continue;
+        }
+        if is_header_allowed(name.as_str(), pass_headers, drop_headers) {
             filtered.append(name.clone(), value.clone());
         }
     }
@@ -60,24 +60,39 @@ fn filter_headers(
     filtered
 }
 
-fn is_hop_by_hop_header(lowercase_name: &str, headers: &HeaderMap) -> bool {
-    matches!(
-        lowercase_name,
-        "connection"
-            | "keep-alive"
-            | "proxy-authenticate"
-            | "proxy-authorization"
-            | "proxy-connection"
-            | "te"
-            | "trailer"
-            | "transfer-encoding"
-            | "upgrade"
-    ) || headers
-        .get_all(header::CONNECTION)
+const HOP_BY_HOP_HEADERS: &[&str] = &[
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "proxy-connection",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+];
+
+fn is_hop_by_hop_header(header_name: &str, headers: &HeaderMap) -> bool {
+    if HOP_BY_HOP_HEADERS
         .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|s| s.split(','))
-        .any(|t| t.trim().eq_ignore_ascii_case(lowercase_name))
+        .any(|h| h.eq_ignore_ascii_case(header_name))
+    {
+        return true;
+    }
+
+    // Headers listed in `Connection` (e.g. `Connection: keep-alive, x-custom`) are also hop-by-hop.
+    for connection_value in headers.get_all(header::CONNECTION) {
+        let Ok(connection_str) = connection_value.to_str() else {
+            continue;
+        };
+        for token in connection_str.split(',') {
+            if token.trim().eq_ignore_ascii_case(header_name) {
+                return true;
+            }
+        }
+    }
+
+    false
 }
 
 fn is_header_allowed(
