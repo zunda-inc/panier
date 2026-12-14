@@ -31,6 +31,7 @@ pub async fn start_server(config: &PanierConfig) -> Result<(), Box<dyn std::erro
     });
 
     let listener = tokio::net::TcpListener::bind(config.listen.to_str()).await?;
+    log::info!("Listening on {}", config.listen.to_str());
 
     axum::serve(listener, app).await?;
 

@@ -1,4 +1,5 @@
 use bytesize::ByteSize;
+use log::LevelFilter;
 use panier::config_file::{
     HttpMethods, HttpResponseValidateContent, PanierConfig, Protocol, Proxy,
 };
@@ -13,20 +14,24 @@ fn test_panier_config_default() {
 
     assert!(config.proxies.is_empty());
     assert_eq!(config.listen, ListenAddress::new("0.0.0.0:8080").unwrap());
+    assert_eq!(config.log_level, LevelFilter::Info);
 }
 
 #[rstest]
-#[case::empty_string("", "0.0.0.0:8080")]
-#[case::empty_object("{}", "0.0.0.0:8080")]
-#[case::custom_listen("listen: \"[::1]:8443\"\n", "[::1]:8443")]
+#[case::empty_string("", "0.0.0.0:8080", LevelFilter::Info)]
+#[case::empty_object("{}", "0.0.0.0:8080", LevelFilter::Info)]
+#[case::custom_listen("listen: \"[::1]:8443\"\n", "[::1]:8443", LevelFilter::Info)]
+#[case::custom_log_level("log_level: debug\n", "0.0.0.0:8080", LevelFilter::Debug)]
 fn test_deserialize_partial_panier_config_uses_defaults(
     #[case] yaml: &str,
     #[case] expected_listen: &str,
+    #[case] expected_log_level: LevelFilter,
 ) {
     let config: PanierConfig = yaml_serde::from_str(yaml).unwrap();
 
     assert!(config.proxies.is_empty());
     assert_eq!(config.listen, ListenAddress::new(expected_listen).unwrap());
+    assert_eq!(config.log_level, expected_log_level);
 }
 
 #[test]
@@ -39,6 +44,7 @@ fn test_deserialize_empty_proxy_sets_all_fields_to_none() {
 fn test_deserialize_full_panier_config() {
     let yaml = r#"
 listen: "127.0.0.1:3128"
+log_level: debug
 proxies:
   api_gateway:
     allow_protocols: [https]
@@ -71,6 +77,7 @@ proxies:
 
     let expected = PanierConfig {
         listen: ListenAddress::new("127.0.0.1:3128").unwrap(),
+        log_level: LevelFilter::Debug,
         proxies: HashMap::from([
             (
                 "api_gateway".to_string(),
@@ -171,6 +178,7 @@ fn test_deserialize_validate_content_invalid_fails(#[case] yaml: &str) {
 
 #[rstest]
 #[case::invalid_listen("listen: \"localhost:8080\"\n")]
+#[case::invalid_log_level("log_level: verbose\n")]
 #[case::null_proxy("proxies:\n  default: null\n")]
 #[case::invalid_size("proxies:\n  p:\n    http_request_size_limit: \"invalid\"\n")]
 #[case::invalid_host("proxies:\n  p:\n    allow_hosts: [\"https://example.com\"]\n")]

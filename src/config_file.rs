@@ -2,6 +2,7 @@ use crate::config_host::ConfigHost;
 use crate::listen_address::ListenAddress;
 use bytesize::ByteSize;
 use enum_display::EnumDisplay;
+use log::LevelFilter;
 use serde::Deserialize;
 use std::collections::HashMap;
 
@@ -13,6 +14,8 @@ pub struct PanierConfig {
     pub proxies: HashMap<String, Proxy>,
     /// Address and port the server listens on.
     pub listen: ListenAddress,
+    /// Minimum log level to output.
+    pub log_level: LevelFilter,
 }
 
 impl Default for PanierConfig {
@@ -20,6 +23,7 @@ impl Default for PanierConfig {
         PanierConfig {
             proxies: HashMap::new(),
             listen: ListenAddress::new("0.0.0.0:8080").unwrap(),
+            log_level: LevelFilter::Info,
         }
     }
 }

@@ -226,6 +226,7 @@ pub async fn on_proxy_request(
                 if let Some(req_err) = err.downcast_ref::<reqwest::Error>() {
                     return map_upstream_reqwest_error(req_err);
                 }
+                log::warn!("Upstream response body error: {err}");
                 return (
                     StatusCode::BAD_GATEWAY,
                     Json(PanierHttpJsonError::new(Some(
@@ -253,5 +254,10 @@ pub async fn on_proxy_request(
         }
     };
 
+    log::info!(
+        "{http_method} proxy={proxy_name} host={} status={}",
+        query_params.req.host_str().unwrap_or("-"),
+        parts.status.as_u16()
+    );
     (parts.status, response_headers, response_body).into_response()
 }
