@@ -1,18 +1,24 @@
 #![allow(dead_code)]
 
-use hickory_resolver::config::{LookupIpStrategy, ResolverConfig, ResolverOpts};
-use hickory_resolver::lookup::Lookup;
-use hickory_resolver::lookup_ip::LookupIp;
+use hickory_resolver::config::{
+    ConnectionConfig, LookupIpStrategy, NameServerConfig, ResolverConfig, ResolverOpts,
+};
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
-use hickory_resolver::proto::op::Query;
-use hickory_resolver::proto::rr::rdata::{A, AAAA};
-use hickory_resolver::proto::rr::{Name, RData, Record, RecordType};
-use hickory_resolver::{Hosts, MAX_TTL, Resolver};
-use panier::config_file::Proxy;
+use hickory_resolver::proto::op::{Message, Metadata, ResponseCode};
+use hickory_resolver::proto::rr::rdata::A;
+use hickory_resolver::proto::rr::{RData, Record};
+use hickory_resolver::proto::serialize::binary::{BinDecodable, BinEncodable};
+use hickory_resolver::{Hosts, Resolver};
+use panier::config_file::{PanierConfig, Proxy};
 use panier::config_host::ConfigHost;
-use std::net::IpAddr;
-use std::str::FromStr;
-use std::sync::Arc;
+use panier::server::{AppState, build_router};
+use std::collections::HashMap;
+use std::net::Ipv4Addr;
+use std::sync::{Arc, Mutex};
+use tokio::net::{TcpListener, UdpSocket};
+use url::Url;
+
+pub type MockDnsZone = Arc<Mutex<HashMap<&'static str, (Ipv4Addr, usize)>>>;
 
 pub fn build_proxy_with_hosts(
     allow_hosts: Option<Vec<&str>>,
@@ -49,15 +55,90 @@ pub fn build_offline_resolver(hosts_conf: &str) -> Arc<Resolver<TokioRuntimeProv
     Arc::new(resolver)
 }
 
-pub fn build_lookup_ip(host: &str, ips: &[&str]) -> LookupIp {
-    let name = Name::from_str(host).unwrap();
-    let query = Query::query(name.clone(), RecordType::A);
-    let records = ips.iter().map(|raw_ip| {
-        let rdata = match IpAddr::from_str(raw_ip).unwrap() {
-            IpAddr::V4(v4) => RData::A(A(v4)),
-            IpAddr::V6(v6) => RData::AAAA(AAAA(v6)),
-        };
-        Record::from_rdata(name.clone(), MAX_TTL, rdata)
+pub async fn spawn_mock_dns_server(zone: MockDnsZone) -> Arc<Resolver<TokioRuntimeProvider>> {
+    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let dns_addr = socket.local_addr().unwrap();
+
+    tokio::spawn(async move {
+        let mut buf = [0u8; 512];
+        while let Ok((len, peer)) = socket.recv_from(&mut buf).await {
+            let Ok(req) = Message::from_bytes(&buf[..len]) else {
+                continue;
+            };
+            let Some(query) = req.queries.first() else {
+                continue;
+            };
+            let key = query
+                .name()
+                .to_ascii()
+                .trim_end_matches('.')
+                .to_ascii_lowercase();
+
+            let mut resp = Message::response(req.metadata.id, req.metadata.op_code);
+            resp.metadata = Metadata::response_from_request(&req.metadata);
+            resp.metadata.authoritative = true;
+            resp.add_query(query.clone());
+
+            match zone.lock().unwrap().get_mut(key.as_str()).map(|(ip, cnt)| {
+                *cnt += 1;
+                *ip
+            }) {
+                Some(v4) => {
+                    resp.metadata.response_code = ResponseCode::NoError;
+                    resp.add_answer(Record::from_rdata(query.name().clone(), 0, RData::A(A(v4))));
+                }
+                None => resp.metadata.response_code = ResponseCode::NXDomain,
+            }
+
+            if let Ok(bytes) = resp.to_bytes() {
+                let _ = socket.send_to(&bytes, peer).await;
+            }
+        }
     });
-    LookupIp::from(Lookup::new_with_max_ttl(query, records))
+
+    let mut opts = ResolverOpts::default();
+    opts.ip_strategy = LookupIpStrategy::Ipv4Only;
+    opts.cache_size = 0;
+
+    let mut conn = ConnectionConfig::udp();
+    conn.port = dns_addr.port();
+    let ns = NameServerConfig::new(dns_addr.ip(), true, vec![conn]);
+
+    let mut resolver = Resolver::builder_with_config(
+        ResolverConfig::from_parts(None, vec![], vec![ns]),
+        TokioRuntimeProvider::default(),
+    )
+    .with_options(opts)
+    .build()
+    .unwrap();
+    resolver.set_hosts(Arc::new(Hosts::default()));
+    Arc::new(resolver)
+}
+
+pub async fn spawn_panier_server(proxies: HashMap<String, Proxy>, hosts_conf: &str) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+
+    let app = build_router(AppState {
+        config: Arc::new(PanierConfig {
+            proxies,
+            ..PanierConfig::default()
+        }),
+        resolver: build_offline_resolver(hosts_conf),
+    });
+
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    port
+}
+
+pub fn proxy_url(panier_port: u16, proxy_name: &str, target_url: &str) -> Url {
+    let mut url = Url::parse(&format!(
+        "http://127.0.0.1:{panier_port}/proxy/{proxy_name}"
+    ))
+    .unwrap();
+    url.query_pairs_mut().append_pair("req", target_url);
+    url
 }
