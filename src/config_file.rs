@@ -19,6 +19,8 @@ pub struct PanierConfig {
     /// Minimum log level to output.
     #[serde_as(as = "DisplayFromStr")]
     pub log_level: LevelFilter,
+    /// Output log as JSON.
+    pub json_log: bool,
 }
 
 impl Default for PanierConfig {
@@ -27,6 +29,7 @@ impl Default for PanierConfig {
             proxies: HashMap::new(),
             listen: ListenAddress::new("0.0.0.0:8080").unwrap(),
             log_level: LevelFilter::INFO,
+            json_log: false,
         }
     }
 }
