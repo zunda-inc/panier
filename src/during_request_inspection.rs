@@ -91,17 +91,12 @@ pub fn check_is_allowed_http_methods_during_redirect(
         changing_to_http_method = HttpMethods::GET;
     }
 
-    if let Err(e) = check_is_allowed_http_methods(proxy, &changing_to_http_method) {
-        return Err(e);
-    }
+    check_is_allowed_http_methods(proxy, &changing_to_http_method)?;
 
     Ok(changing_to_http_method)
 }
 
-fn is_ip_matched_in_config_hosts(
-    ip_address: IpAddr,
-    config_hosts: &[ResolvedConfigHost],
-) -> bool {
+fn is_ip_matched_in_config_hosts(ip_address: IpAddr, config_hosts: &[ResolvedConfigHost]) -> bool {
     config_hosts.iter().any(|config_host| match config_host {
         ResolvedConfigHost::IpAddress(config_ip) => config_ip.is_ip_address_in_range(ip_address),
         ResolvedConfigHost::HostName(resolved_host_name) => {
