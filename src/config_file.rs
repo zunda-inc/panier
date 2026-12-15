@@ -3,10 +3,12 @@ use crate::listen_address::ListenAddress;
 use bytesize::ByteSize;
 use enum_display::EnumDisplay;
 use serde::Deserialize;
+use serde_with::{DisplayFromStr, serde_as};
 use std::collections::HashMap;
 use tracing::level_filters::LevelFilter;
 
 /// Root configuration for Panier.
+#[serde_as]
 #[derive(Clone, Deserialize, Debug, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct PanierConfig {
@@ -15,7 +17,7 @@ pub struct PanierConfig {
     /// Address and port the server listens on.
     pub listen: ListenAddress,
     /// Minimum log level to output.
-    #[serde(deserialize_with = "deserialize_level_filter")]
+    #[serde_as(as = "DisplayFromStr")]
     pub log_level: LevelFilter,
 }
 
@@ -158,12 +160,4 @@ pub enum HttpMethods {
     OPTIONS,
     TRACE,
     PATCH,
-}
-
-fn deserialize_level_filter<'de, D>(deserializer: D) -> Result<LevelFilter, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let s = String::deserialize(deserializer)?;
-    s.parse::<LevelFilter>().map_err(serde::de::Error::custom)
 }

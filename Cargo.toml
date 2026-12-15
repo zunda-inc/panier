@@ -12,6 +12,7 @@ categories = ["security"]
 tokio = { version = "1.54.1", features = ["full"] }
 yaml_serde = "0.10.7"
 serde = { version = "1.0.229", features = ["derive"] }
+serde_with = "3.25.0"
 tracing = "0.1.44"
 tracing-subscriber = "0.3.24"
 uuid = { version = "1.29.3", features = ["v7"] }
