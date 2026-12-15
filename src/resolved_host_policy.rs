@@ -1,6 +1,4 @@
-use crate::config_host::{
-    ConfigHost, ConfigHostName, ConfigHostNamePattern, ConfigIpAddress,
-};
+use crate::config_host::{ConfigHost, ConfigHostName, ConfigHostNamePattern, ConfigIpAddress};
 use hickory_resolver::Resolver;
 use hickory_resolver::net::NetError;
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
@@ -87,8 +85,7 @@ impl ResolvedHostPolicy {
         let resolved_ips = resolve_unique_host_names(&host_names, resolver).await?;
 
         Ok(Self {
-            allow_hosts: allow_hosts
-                .map(|hosts| build_resolved_config_hosts(hosts, &resolved_ips)),
+            allow_hosts: allow_hosts.map(|hosts| build_resolved_config_hosts(hosts, &resolved_ips)),
             deny_hosts: deny_hosts.map(|hosts| build_resolved_config_hosts(hosts, &resolved_ips)),
         })
     }

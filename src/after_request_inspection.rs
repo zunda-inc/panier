@@ -34,20 +34,20 @@ pub fn check_is_allowed_response_code(
     let allow_response_codes = &proxy.http_response_allow_status_codes;
     let deny_response_codes = &proxy.http_response_deny_status_codes;
 
-    if let Some(deny_response_codes) = deny_response_codes {
-        if deny_response_codes.contains(&response_code) {
-            return Err(AfterRequestInspectionErrors::NotAllowedResponseCode {
-                code: response_code,
-            });
-        }
+    if let Some(deny_response_codes) = deny_response_codes
+        && deny_response_codes.contains(&response_code)
+    {
+        return Err(AfterRequestInspectionErrors::NotAllowedResponseCode {
+            code: response_code,
+        });
     }
 
-    if let Some(allow_response_codes) = allow_response_codes {
-        if !allow_response_codes.contains(&response_code) {
-            return Err(AfterRequestInspectionErrors::NotAllowedResponseCode {
-                code: response_code,
-            });
-        }
+    if let Some(allow_response_codes) = allow_response_codes
+        && !allow_response_codes.contains(&response_code)
+    {
+        return Err(AfterRequestInspectionErrors::NotAllowedResponseCode {
+            code: response_code,
+        });
     }
 
     Ok(())

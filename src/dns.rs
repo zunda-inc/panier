@@ -7,5 +7,5 @@ pub fn build_hickory_resolver() -> Result<Resolver<TokioRuntimeProvider>, NetErr
     let opts = ResolverOpts::default();
     let builder = TokioResolver::builder_tokio()?.with_options(opts);
 
-    Ok(builder.build()?)
+    builder.build()
 }
