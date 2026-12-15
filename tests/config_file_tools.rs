@@ -121,3 +121,20 @@ fn test_merge_config_invalid_cli_listen_returns_error() {
         }
     );
 }
+
+#[test]
+fn test_cli_check_config_outputs_valid_even_with_warn_log_level() {
+    let valid_warn_cfg = write_temp_config("log_level: warn\nproxies:\n  api: {}\n");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_panier"))
+        .args(["--check-config", "--config"])
+        .arg(valid_warn_cfg.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(combined.contains("Your configuration is valid."));
+}

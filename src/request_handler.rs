@@ -19,18 +19,24 @@ use crate::reqwest_dns_resolver::PanierReqwestDnsResolver;
 use crate::reqwest_redirect_policy::build_reqwest_redirect_policy;
 use crate::resolved_host_policy::ResolvedHostPolicy;
 use crate::server::AppState;
+use anyhow::Chain;
 use axum::body::{Body, HttpBody};
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, debug_handler};
 use axum_valid::{Validated, ValidifyRejection};
 use http_body_util::{BodyDataStream, BodyExt, LengthLimitError, Limited};
 use serde::Deserialize;
 use std::sync::Arc;
+use std::time::Duration;
 use url::Url;
 use validify::Validate;
+
+/// Default maximum buffered decompressed response size (10 MiB) when `http_response_validate_content`
+/// is enabled without an explicit `http_response_size_limit`, preventing decompression bomb OOMs.
+const DEFAULT_VALIDATE_CONTENT_MAX_SIZE_BYTES: u64 = 10 * 1024 * 1024;
 
 #[derive(Debug, Validate, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -88,6 +94,12 @@ pub async fn on_proxy_request(
         body.size_hint().lower(),
     );
 
+    for result in &before_request_inspection_results {
+        if let Err(err) = result {
+            log::warn!("{err}");
+            break;
+        }
+    }
     if let Err(e) =
         map_before_request_inspection_results_when_error(&before_request_inspection_results)
     {
@@ -104,16 +116,25 @@ pub async fn on_proxy_request(
     .await
     {
         Ok(resolved) => Arc::new(resolved),
-        Err(err) => return map_resolved_host_policy_error(&err),
+        Err(err) => {
+            log::warn!("{err}");
+            return map_resolved_host_policy_error(&err);
+        }
     };
 
     if let Err(err) = check_is_allowed_url_ip_literal(&host_policy, &query_params.req) {
+        log::warn!("{err}");
         return map_during_request_inspection_error(&err);
     }
 
     // prepare url and headers
     let filtered_url = filter_request_url(proxy, &query_params.req);
-    let filtered_headers = filter_request_headers(proxy, &headers);
+    let mut filtered_headers = filter_request_headers(proxy, &headers);
+    if !body.is_end_stream()
+        && let Some(exact_len) = body.size_hint().exact()
+    {
+        filtered_headers.insert(header::CONTENT_LENGTH, HeaderValue::from(exact_len));
+    }
 
     // start request
     let should_decompress = proxy.http_response_validate_content.is_some();
@@ -127,6 +148,9 @@ pub async fn on_proxy_request(
             host_policy,
             &http_method,
         ))
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(60))
         .gzip(should_decompress)
         .brotli(should_decompress)
         .zstd(should_decompress)
@@ -163,7 +187,11 @@ pub async fn on_proxy_request(
         .await
     {
         Ok(resp) => resp,
-        Err(err) => return map_upstream_reqwest_error(&err),
+        Err(err) => {
+            let cause = Chain::new(&err).last().unwrap_or(&err);
+            log::warn!("Upstream request error: {cause}");
+            return map_upstream_reqwest_error(&err);
+        }
     };
 
     // after request inspection
@@ -173,6 +201,12 @@ pub async fn on_proxy_request(
         upstream_resp.content_length().unwrap_or(0),
     );
 
+    for result in &after_request_inspection_results {
+        if let Err(err) = result {
+            log::warn!("{err}");
+            break;
+        }
+    }
     if let Err(e) =
         map_after_request_inspection_results_when_error(&after_request_inspection_results)
     {
@@ -184,50 +218,51 @@ pub async fn on_proxy_request(
     let (parts, upstream_body) = http_resp.into_parts();
     let mut response_headers = filter_response_headers(proxy, &parts.headers);
 
-    // RFC 9110 §6.4.1: HEAD, 1xx, 204, and 304 responses never carry a message body.
+    // RFC 9110 §6.4.1 / §15.3.6: HEAD, 1xx, 204, 205, and 304 responses carry no payload body.
     let has_no_message_body = http_method == HttpMethods::HEAD
         || parts.status.is_informational()
         || matches!(
             parts.status,
-            StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED
+            StatusCode::NO_CONTENT | StatusCode::RESET_CONTENT | StatusCode::NOT_MODIFIED
         );
 
-    let response_body = if proxy.http_response_validate_content.is_some() && !has_no_message_body {
-        let collected_bytes = match proxy.http_response_size_limit {
-            Some(limit) => {
-                let max_size_bytes = limit.as_u64();
-                let max_bytes = usize::try_from(max_size_bytes).unwrap_or(usize::MAX);
-                match Limited::new(upstream_body, max_bytes).collect().await {
-                    Ok(collected) => collected.to_bytes(),
-                    Err(err) => {
-                        if err.is::<LengthLimitError>() {
-                            return map_after_request_inspection_error(
-                                &AfterRequestInspectionErrors::ResponseBodyLimitExceeded {
-                                    max_size_bytes,
-                                },
-                            );
-                        }
-                        return (
-                            StatusCode::BAD_GATEWAY,
-                            Json(PanierHttpJsonError::new(Some(err.to_string()))),
-                        )
-                            .into_response();
-                    }
+    let response_body = if proxy.http_response_validate_content.is_some()
+        && parts.status.is_success()
+        && !has_no_message_body
+    {
+        let max_size_bytes = proxy
+            .http_response_size_limit
+            .map_or(DEFAULT_VALIDATE_CONTENT_MAX_SIZE_BYTES, |limit| {
+                limit.as_u64()
+            });
+        let max_bytes = usize::try_from(max_size_bytes).unwrap_or(usize::MAX);
+        let collected_bytes = match Limited::new(upstream_body, max_bytes).collect().await {
+            Ok(collected) => collected.to_bytes(),
+            Err(err) => {
+                if err.is::<LengthLimitError>() {
+                    let limit_err =
+                        AfterRequestInspectionErrors::ResponseBodyLimitExceeded { max_size_bytes };
+                    log::warn!("{limit_err}");
+                    return map_after_request_inspection_error(&limit_err);
                 }
+                if let Some(req_err) = err.downcast_ref::<reqwest::Error>() {
+                    let cause = Chain::new(req_err).last().unwrap_or(req_err);
+                    log::warn!("Upstream response body error: {cause}");
+                    return map_upstream_reqwest_error(req_err);
+                }
+                log::warn!("Upstream response body error: {err}");
+                return (
+                    StatusCode::BAD_GATEWAY,
+                    Json(PanierHttpJsonError::new(Some(
+                        "Upstream request failed".to_string(),
+                    ))),
+                )
+                    .into_response();
             }
-            None => match upstream_body.collect().await {
-                Ok(collected) => collected.to_bytes(),
-                Err(err) => {
-                    return (
-                        StatusCode::BAD_GATEWAY,
-                        Json(PanierHttpJsonError::new(Some(err.to_string()))),
-                    )
-                        .into_response();
-                }
-            },
         };
 
         if let Err(err) = validate_response_content(proxy, &collected_bytes) {
+            log::warn!("{err}");
             return map_after_request_inspection_error(&err);
         }
 
@@ -244,5 +279,10 @@ pub async fn on_proxy_request(
         }
     };
 
+    log::info!(
+        "{http_method} proxy={proxy_name} host={} status={}",
+        query_params.req.host_str().unwrap_or("-"),
+        parts.status.as_u16()
+    );
     (parts.status, response_headers, response_body).into_response()
 }

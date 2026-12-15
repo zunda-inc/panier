@@ -74,7 +74,9 @@ pub fn map_resolved_host_policy_error(err: &ResolvedHostPolicyError) -> Response
 
     (
         status_code,
-        Json(PanierHttpJsonError::new(Some(err.to_string()))),
+        Json(PanierHttpJsonError::new(Some(
+            "Failed to resolve host policy".to_string(),
+        ))),
     )
         .into_response()
 }
@@ -88,12 +90,14 @@ pub fn map_during_request_inspection_error(err: &DuringRequestInspectionErrors) 
         }
         DuringRequestInspectionErrors::MaxRedirectsExceeded { .. } => StatusCode::BAD_GATEWAY,
     };
+    let message = match err {
+        DuringRequestInspectionErrors::IPAddressNotAllowed { .. } => {
+            "IP address is not allowed".to_string()
+        }
+        _ => err.to_string(),
+    };
 
-    (
-        status_code,
-        Json(PanierHttpJsonError::new(Some(err.to_string()))),
-    )
-        .into_response()
+    (status_code, Json(PanierHttpJsonError::new(Some(message)))).into_response()
 }
 
 pub fn map_upstream_reqwest_error(err: &reqwest::Error) -> Response {
@@ -107,15 +111,15 @@ pub fn map_upstream_reqwest_error(err: &reqwest::Error) -> Response {
         }
     }
 
-    let status_code = if err.is_timeout() {
-        StatusCode::GATEWAY_TIMEOUT
+    let (status_code, message) = if err.is_timeout() {
+        (StatusCode::GATEWAY_TIMEOUT, "Upstream request timed out")
     } else {
-        StatusCode::BAD_GATEWAY
+        (StatusCode::BAD_GATEWAY, "Upstream request failed")
     };
 
     (
         status_code,
-        Json(PanierHttpJsonError::new(Some(err.to_string()))),
+        Json(PanierHttpJsonError::new(Some(message.to_string()))),
     )
         .into_response()
 }

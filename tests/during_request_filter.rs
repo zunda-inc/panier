@@ -84,6 +84,59 @@ fn test_filter_response_headers_uses_response_config_and_preserves_multi_value_h
     assert!(!filtered.contains_key("x-powered-by"));
 }
 
+#[test]
+fn test_filter_headers_always_strips_hop_by_hop_and_connection_nominated_headers() {
+    let mut proxy = Proxy::new();
+    proxy.http_request_pass_headers = Some(vec![
+        "Accept".to_string(),
+        "Connection".to_string(),
+        "Keep-Alive".to_string(),
+        "Proxy-Authorization".to_string(),
+        "Transfer-Encoding".to_string(),
+        "TE".to_string(),
+        "Trailer".to_string(),
+        "Upgrade".to_string(),
+        "X-Custom-Hop".to_string(),
+        "X-Second-Hop".to_string(),
+    ]);
+
+    let req_input = build_headers(&[
+        ("accept", "application/json"),
+        ("connection", "keep-alive, X-Custom-Hop"),
+        ("connection", "x-second-hop, close"),
+        ("keep-alive", "timeout=5"),
+        ("proxy-authorization", "Basic c2VjcmV0"),
+        ("proxy-authenticate", "Basic"),
+        ("proxy-connection", "keep-alive"),
+        ("transfer-encoding", "chunked"),
+        ("te", "trailers"),
+        ("trailer", "x-checksum"),
+        ("upgrade", "websocket"),
+        ("x-custom-hop", "must-drop"),
+        ("x-second-hop", "must-drop-too"),
+    ]);
+
+    let filtered_req = filter_request_headers(&proxy, &req_input);
+    assert_eq!(
+        filtered_req,
+        build_headers(&[("accept", "application/json")])
+    );
+
+    let resp_input = build_headers(&[
+        ("content-type", "application/json"),
+        ("connection", "close, x-resp-hop"),
+        ("keep-alive", "timeout=5"),
+        ("proxy-authenticate", "Basic"),
+        ("transfer-encoding", "chunked"),
+        ("x-resp-hop", "secret"),
+    ]);
+    let filtered_resp = filter_response_headers(&Proxy::new(), &resp_input);
+    assert_eq!(
+        filtered_resp,
+        build_headers(&[("content-type", "application/json")])
+    );
+}
+
 #[rstest]
 #[case::both_none_preserves_userinfo(
     None,

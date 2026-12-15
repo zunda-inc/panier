@@ -49,12 +49,50 @@ fn filter_headers(
     let mut filtered = HeaderMap::new();
 
     for (name, value) in headers {
+        if is_hop_by_hop_header(name.as_str(), headers) {
+            continue;
+        }
         if is_header_allowed(name.as_str(), pass_headers, drop_headers) {
             filtered.append(name.clone(), value.clone());
         }
     }
 
     filtered
+}
+
+const HOP_BY_HOP_HEADERS: &[&str] = &[
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "proxy-connection",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+];
+
+fn is_hop_by_hop_header(header_name: &str, headers: &HeaderMap) -> bool {
+    if HOP_BY_HOP_HEADERS
+        .iter()
+        .any(|h| h.eq_ignore_ascii_case(header_name))
+    {
+        return true;
+    }
+
+    // Headers listed in `Connection` (e.g. `Connection: keep-alive, x-custom`) are also hop-by-hop.
+    for connection_value in headers.get_all(header::CONNECTION) {
+        let Ok(connection_str) = connection_value.to_str() else {
+            continue;
+        };
+        for token in connection_str.split(',') {
+            if token.trim().eq_ignore_ascii_case(header_name) {
+                return true;
+            }
+        }
+    }
+
+    false
 }
 
 fn is_header_allowed(
