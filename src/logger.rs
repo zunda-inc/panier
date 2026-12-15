@@ -25,6 +25,6 @@ pub fn initialize_default_logger() {
 
 pub fn set_loglevel_by_config(config: &PanierConfig) {
     if let Some(handle) = LOG_LEVEL_HANDLE.get() {
-        let _ = handle.modify(|filter| *filter = LevelFilter::from(config.log_level));
+        let _ = handle.modify(|filter| *filter = config.log_level);
     }
 }

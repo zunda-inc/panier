@@ -1,7 +1,6 @@
 use crate::config_host::ConfigHost;
 use crate::listen_address::ListenAddress;
 use bytesize::ByteSize;
-use clap::ValueEnum;
 use enum_display::EnumDisplay;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -16,7 +15,8 @@ pub struct PanierConfig {
     /// Address and port the server listens on.
     pub listen: ListenAddress,
     /// Minimum log level to output.
-    pub log_level: LogLevel,
+    #[serde(deserialize_with = "deserialize_level_filter")]
+    pub log_level: LevelFilter,
 }
 
 impl Default for PanierConfig {
@@ -24,7 +24,7 @@ impl Default for PanierConfig {
         PanierConfig {
             proxies: HashMap::new(),
             listen: ListenAddress::new("0.0.0.0:8080").unwrap(),
-            log_level: LogLevel::Info,
+            log_level: LevelFilter::INFO,
         }
     }
 }
@@ -160,27 +160,10 @@ pub enum HttpMethods {
     PATCH,
 }
 
-/// Minimum log severity level to output.
-#[derive(Clone, Copy, Deserialize, Debug, PartialEq, Eq, EnumDisplay, ValueEnum)]
-#[serde(rename_all = "lowercase")]
-pub enum LogLevel {
-    Off,
-    Error,
-    Warn,
-    Info,
-    Debug,
-    Trace,
-}
-
-impl From<LogLevel> for LevelFilter {
-    fn from(level: LogLevel) -> Self {
-        match level {
-            LogLevel::Off => Self::OFF,
-            LogLevel::Error => Self::ERROR,
-            LogLevel::Warn => Self::WARN,
-            LogLevel::Info => Self::INFO,
-            LogLevel::Debug => Self::DEBUG,
-            LogLevel::Trace => Self::TRACE,
-        }
-    }
+fn deserialize_level_filter<'de, D>(deserializer: D) -> Result<LevelFilter, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let s = String::deserialize(deserializer)?;
+    s.parse::<LevelFilter>().map_err(serde::de::Error::custom)
 }
