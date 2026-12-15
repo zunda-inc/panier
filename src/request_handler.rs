@@ -19,6 +19,7 @@ use crate::reqwest_dns_resolver::PanierReqwestDnsResolver;
 use crate::reqwest_redirect_policy::build_reqwest_redirect_policy;
 use crate::resolved_host_policy::ResolvedHostPolicy;
 use crate::server::AppState;
+use anyhow::Chain;
 use axum::body::{Body, HttpBody};
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
@@ -93,6 +94,12 @@ pub async fn on_proxy_request(
         body.size_hint().lower(),
     );
 
+    for result in &before_request_inspection_results {
+        if let Err(err) = result {
+            log::warn!("{err}");
+            break;
+        }
+    }
     if let Err(e) =
         map_before_request_inspection_results_when_error(&before_request_inspection_results)
     {
@@ -109,10 +116,14 @@ pub async fn on_proxy_request(
     .await
     {
         Ok(resolved) => Arc::new(resolved),
-        Err(err) => return map_resolved_host_policy_error(&err),
+        Err(err) => {
+            log::warn!("{err}");
+            return map_resolved_host_policy_error(&err);
+        }
     };
 
     if let Err(err) = check_is_allowed_url_ip_literal(&host_policy, &query_params.req) {
+        log::warn!("{err}");
         return map_during_request_inspection_error(&err);
     }
 
@@ -176,7 +187,11 @@ pub async fn on_proxy_request(
         .await
     {
         Ok(resp) => resp,
-        Err(err) => return map_upstream_reqwest_error(&err),
+        Err(err) => {
+            let cause = Chain::new(&err).last().unwrap_or(&err);
+            log::warn!("Upstream request error: {cause}");
+            return map_upstream_reqwest_error(&err);
+        }
     };
 
     // after request inspection
@@ -186,6 +201,12 @@ pub async fn on_proxy_request(
         upstream_resp.content_length().unwrap_or(0),
     );
 
+    for result in &after_request_inspection_results {
+        if let Err(err) = result {
+            log::warn!("{err}");
+            break;
+        }
+    }
     if let Err(e) =
         map_after_request_inspection_results_when_error(&after_request_inspection_results)
     {
@@ -219,11 +240,14 @@ pub async fn on_proxy_request(
             Ok(collected) => collected.to_bytes(),
             Err(err) => {
                 if err.is::<LengthLimitError>() {
-                    return map_after_request_inspection_error(
-                        &AfterRequestInspectionErrors::ResponseBodyLimitExceeded { max_size_bytes },
-                    );
+                    let limit_err =
+                        AfterRequestInspectionErrors::ResponseBodyLimitExceeded { max_size_bytes };
+                    log::warn!("{limit_err}");
+                    return map_after_request_inspection_error(&limit_err);
                 }
                 if let Some(req_err) = err.downcast_ref::<reqwest::Error>() {
+                    let cause = Chain::new(req_err).last().unwrap_or(req_err);
+                    log::warn!("Upstream response body error: {cause}");
                     return map_upstream_reqwest_error(req_err);
                 }
                 log::warn!("Upstream response body error: {err}");
@@ -238,6 +262,7 @@ pub async fn on_proxy_request(
         };
 
         if let Err(err) = validate_response_content(proxy, &collected_bytes) {
+            log::warn!("{err}");
             return map_after_request_inspection_error(&err);
         }
 

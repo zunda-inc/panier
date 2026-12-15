@@ -7,10 +7,8 @@ use anyhow::Chain;
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use log::warn;
 
 pub fn map_before_request_inspection_error(err: &BeforeRequestInspectionErrors) -> Response {
-    warn!("{err}");
     let status_code = match err {
         BeforeRequestInspectionErrors::ProtocolNotAllowed { .. }
         | BeforeRequestInspectionErrors::PortNotAllowed { .. }
@@ -41,7 +39,6 @@ pub fn map_before_request_inspection_results_when_error(
 }
 
 pub fn map_after_request_inspection_error(err: &AfterRequestInspectionErrors) -> Response {
-    warn!("{err}");
     let status_code = match err {
         AfterRequestInspectionErrors::NotAllowedResponseCode { .. }
         | AfterRequestInspectionErrors::ResponseBodyTooLarge { .. }
@@ -71,7 +68,6 @@ pub fn map_after_request_inspection_results_when_error(
 }
 
 pub fn map_resolved_host_policy_error(err: &ResolvedHostPolicyError) -> Response {
-    warn!("{err}");
     let status_code = match err {
         ResolvedHostPolicyError::FailedToLookupHost { .. } => StatusCode::BAD_GATEWAY,
     };
@@ -86,7 +82,6 @@ pub fn map_resolved_host_policy_error(err: &ResolvedHostPolicyError) -> Response
 }
 
 pub fn map_during_request_inspection_error(err: &DuringRequestInspectionErrors) -> Response {
-    warn!("{err}");
     let status_code = match err {
         DuringRequestInspectionErrors::IPAddressNotAllowed { .. }
         | DuringRequestInspectionErrors::HostnameNotAllowed { .. } => StatusCode::FORBIDDEN,
@@ -116,8 +111,6 @@ pub fn map_upstream_reqwest_error(err: &reqwest::Error) -> Response {
         }
     }
 
-    let cause = std::error::Error::source(err).unwrap_or(err);
-    warn!("Upstream request error: {cause}");
     let (status_code, message) = if err.is_timeout() {
         (StatusCode::GATEWAY_TIMEOUT, "Upstream request timed out")
     } else {
