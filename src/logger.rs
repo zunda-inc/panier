@@ -1,18 +1,30 @@
 use crate::config_file::PanierConfig;
-use log::LevelFilter;
-use simplelog::{ColorChoice, CombinedLogger, Config, TermLogger, TerminalMode};
+use std::io::IsTerminal;
+use std::sync::OnceLock;
+use tracing::level_filters::LevelFilter;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::reload::{self, Handle};
+use tracing_subscriber::util::SubscriberInitExt;
+
+static LOG_LEVEL_HANDLE: OnceLock<Handle<LevelFilter, tracing_subscriber::Registry>> =
+    OnceLock::new();
 
 pub fn initialize_default_logger() {
-    CombinedLogger::init(vec![TermLogger::new(
-        LevelFilter::Trace,
-        Config::default(),
-        TerminalMode::Stderr,
-        ColorChoice::Auto,
-    )])
-    .unwrap();
-    log::set_max_level(LevelFilter::Trace);
+    let (filter, handle) = reload::Layer::new(LevelFilter::INFO);
+    let _ = LOG_LEVEL_HANDLE.set(handle);
+
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(std::io::stderr)
+                .with_ansi(std::io::stderr().is_terminal()),
+        )
+        .init();
 }
 
 pub fn set_loglevel_by_config(config: &PanierConfig) {
-    log::set_max_level(config.log_level)
+    if let Some(handle) = LOG_LEVEL_HANDLE.get() {
+        let _ = handle.modify(|filter| *filter = LevelFilter::from(config.log_level));
+    }
 }

@@ -1,10 +1,11 @@
 use crate::config_host::ConfigHost;
 use crate::listen_address::ListenAddress;
 use bytesize::ByteSize;
+use clap::ValueEnum;
 use enum_display::EnumDisplay;
-use log::LevelFilter;
 use serde::Deserialize;
 use std::collections::HashMap;
+use tracing::level_filters::LevelFilter;
 
 /// Root configuration for Panier.
 #[derive(Clone, Deserialize, Debug, PartialEq)]
@@ -15,7 +16,7 @@ pub struct PanierConfig {
     /// Address and port the server listens on.
     pub listen: ListenAddress,
     /// Minimum log level to output.
-    pub log_level: LevelFilter,
+    pub log_level: LogLevel,
 }
 
 impl Default for PanierConfig {
@@ -23,7 +24,7 @@ impl Default for PanierConfig {
         PanierConfig {
             proxies: HashMap::new(),
             listen: ListenAddress::new("0.0.0.0:8080").unwrap(),
-            log_level: LevelFilter::Info,
+            log_level: LogLevel::Info,
         }
     }
 }
@@ -157,4 +158,29 @@ pub enum HttpMethods {
     OPTIONS,
     TRACE,
     PATCH,
+}
+
+/// Minimum log severity level to output.
+#[derive(Clone, Copy, Deserialize, Debug, PartialEq, Eq, EnumDisplay, ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum LogLevel {
+    Off,
+    Error,
+    Warn,
+    Info,
+    Debug,
+    Trace,
+}
+
+impl From<LogLevel> for LevelFilter {
+    fn from(level: LogLevel) -> Self {
+        match level {
+            LogLevel::Off => Self::OFF,
+            LogLevel::Error => Self::ERROR,
+            LogLevel::Warn => Self::WARN,
+            LogLevel::Info => Self::INFO,
+            LogLevel::Debug => Self::DEBUG,
+            LogLevel::Trace => Self::TRACE,
+        }
+    }
 }

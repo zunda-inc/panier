@@ -31,7 +31,9 @@ use http_body_util::{BodyDataStream, BodyExt, LengthLimitError, Limited};
 use serde::Deserialize;
 use std::sync::Arc;
 use std::time::Duration;
+use tracing::Instrument;
 use url::Url;
+use uuid::Uuid;
 use validify::Validate;
 
 /// Default maximum buffered decompressed response size (10 MiB) when `http_response_validate_content`
@@ -55,9 +57,40 @@ pub async fn on_proxy_request(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
+    let request_id = Uuid::now_v7();
+    let proxy_url = match &query_params {
+        Ok(Validated(Query(q))) => q.req.as_str(),
+        Err(_) => "-",
+    };
+    let span = tracing::info_span!(
+        "proxy_request",
+        req_id = %request_id,
+        %method,
+        proxy = %proxy_name,
+        proxy_url,
+    );
+
+    handle_proxy_request(state, method, proxy_name, query_params, headers, body)
+        .instrument(span)
+        .await
+}
+
+async fn handle_proxy_request(
+    state: AppState,
+    method: Method,
+    proxy_name: String,
+    query_params: Result<Validated<Query<ProxyRequestQuery>>, ValidifyRejection<QueryRejection>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    tracing::info!("Request started");
+
     let Validated(Query(query_params)) = match extract_validated(query_params) {
         Ok(o) => o,
-        Err(e) => return e,
+        Err(e) => {
+            tracing::warn!("Invalid request query parameters");
+            return e;
+        }
     };
 
     // prepare proxy
@@ -65,6 +98,7 @@ pub async fn on_proxy_request(
     let proxy = match config.proxies.get(&proxy_name) {
         Some(s) => s,
         None => {
+            tracing::warn!("Proxy not found");
             return (
                 StatusCode::NOT_FOUND,
                 Json(PanierHttpJsonError::new(Some(
@@ -79,6 +113,7 @@ pub async fn on_proxy_request(
     let http_method = match HttpMethods::try_from(&method) {
         Ok(o) => o,
         Err(e) => {
+            tracing::warn!("{e}");
             return (
                 StatusCode::BAD_REQUEST,
                 Json(PanierHttpJsonError::new(Some(e.to_string()))),
@@ -96,7 +131,7 @@ pub async fn on_proxy_request(
 
     for result in &before_request_inspection_results {
         if let Err(err) = result {
-            log::warn!("{err}");
+            tracing::warn!("{err}");
             break;
         }
     }
@@ -117,13 +152,13 @@ pub async fn on_proxy_request(
     {
         Ok(resolved) => Arc::new(resolved),
         Err(err) => {
-            log::warn!("{err}");
+            tracing::warn!("{err}");
             return map_resolved_host_policy_error(&err);
         }
     };
 
     if let Err(err) = check_is_allowed_url_ip_literal(&host_policy, &query_params.req) {
-        log::warn!("{err}");
+        tracing::warn!("{err}");
         return map_during_request_inspection_error(&err);
     }
 
@@ -189,7 +224,7 @@ pub async fn on_proxy_request(
         Ok(resp) => resp,
         Err(err) => {
             let cause = Chain::new(&err).last().unwrap_or(&err);
-            log::warn!("Upstream request error: {cause}");
+            tracing::warn!("Upstream request error: {cause}");
             return map_upstream_reqwest_error(&err);
         }
     };
@@ -203,7 +238,7 @@ pub async fn on_proxy_request(
 
     for result in &after_request_inspection_results {
         if let Err(err) = result {
-            log::warn!("{err}");
+            tracing::warn!("{err}");
             break;
         }
     }
@@ -242,15 +277,15 @@ pub async fn on_proxy_request(
                 if err.is::<LengthLimitError>() {
                     let limit_err =
                         AfterRequestInspectionErrors::ResponseBodyLimitExceeded { max_size_bytes };
-                    log::warn!("{limit_err}");
+                    tracing::warn!("{limit_err}");
                     return map_after_request_inspection_error(&limit_err);
                 }
                 if let Some(req_err) = err.downcast_ref::<reqwest::Error>() {
                     let cause = Chain::new(req_err).last().unwrap_or(req_err);
-                    log::warn!("Upstream response body error: {cause}");
+                    tracing::warn!("Upstream response body error: {cause}");
                     return map_upstream_reqwest_error(req_err);
                 }
-                log::warn!("Upstream response body error: {err}");
+                tracing::warn!("Upstream response body error: {err}");
                 return (
                     StatusCode::BAD_GATEWAY,
                     Json(PanierHttpJsonError::new(Some(
@@ -262,7 +297,7 @@ pub async fn on_proxy_request(
         };
 
         if let Err(err) = validate_response_content(proxy, &collected_bytes) {
-            log::warn!("{err}");
+            tracing::warn!("{err}");
             return map_after_request_inspection_error(&err);
         }
 
@@ -279,10 +314,6 @@ pub async fn on_proxy_request(
         }
     };
 
-    log::info!(
-        "{http_method} proxy={proxy_name} host={} status={}",
-        query_params.req.host_str().unwrap_or("-"),
-        parts.status.as_u16()
-    );
+    tracing::info!(status = parts.status.as_u16(), "Request completed");
     (parts.status, response_headers, response_body).into_response()
 }

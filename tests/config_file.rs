@@ -1,7 +1,6 @@
 use bytesize::ByteSize;
-use log::LevelFilter;
 use panier::config_file::{
-    HttpMethods, HttpResponseValidateContent, PanierConfig, Protocol, Proxy,
+    HttpMethods, HttpResponseValidateContent, LogLevel, PanierConfig, Protocol, Proxy,
 };
 use panier::config_host::ConfigHost;
 use panier::listen_address::ListenAddress;
@@ -14,18 +13,18 @@ fn test_panier_config_default() {
 
     assert!(config.proxies.is_empty());
     assert_eq!(config.listen, ListenAddress::new("0.0.0.0:8080").unwrap());
-    assert_eq!(config.log_level, LevelFilter::Info);
+    assert_eq!(config.log_level, LogLevel::Info);
 }
 
 #[rstest]
-#[case::empty_string("", "0.0.0.0:8080", LevelFilter::Info)]
-#[case::empty_object("{}", "0.0.0.0:8080", LevelFilter::Info)]
-#[case::custom_listen("listen: \"[::1]:8443\"\n", "[::1]:8443", LevelFilter::Info)]
-#[case::custom_log_level("log_level: debug\n", "0.0.0.0:8080", LevelFilter::Debug)]
+#[case::empty_string("", "0.0.0.0:8080", LogLevel::Info)]
+#[case::empty_object("{}", "0.0.0.0:8080", LogLevel::Info)]
+#[case::custom_listen("listen: \"[::1]:8443\"\n", "[::1]:8443", LogLevel::Info)]
+#[case::custom_log_level("log_level: debug\n", "0.0.0.0:8080", LogLevel::Debug)]
 fn test_deserialize_partial_panier_config_uses_defaults(
     #[case] yaml: &str,
     #[case] expected_listen: &str,
-    #[case] expected_log_level: LevelFilter,
+    #[case] expected_log_level: LogLevel,
 ) {
     let config: PanierConfig = yaml_serde::from_str(yaml).unwrap();
 
@@ -77,7 +76,7 @@ proxies:
 
     let expected = PanierConfig {
         listen: ListenAddress::new("127.0.0.1:3128").unwrap(),
-        log_level: LevelFilter::Debug,
+        log_level: LogLevel::Debug,
         proxies: HashMap::from([
             (
                 "api_gateway".to_string(),

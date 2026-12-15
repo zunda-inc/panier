@@ -1,3 +1,4 @@
+use crate::config_file::LogLevel;
 use clap::Parser;
 
 #[derive(Parser, Debug)]
@@ -15,8 +16,8 @@ pub struct PanierCommands {
     pub listen: Option<String>,
 
     /// Log level (overrides the value in the configuration file) [default: info]
-    #[arg(long, value_enum, env = "PANIER_LOG_LEVEL")]
-    pub log_level: Option<log::LevelFilter>,
+    #[arg(long, value_enum, ignore_case = true, env = "PANIER_LOG_LEVEL")]
+    pub log_level: Option<LogLevel>,
 
     /// Validate the configuration file only and exit
     #[arg(long)]
