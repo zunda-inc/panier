@@ -3,16 +3,12 @@ mod common;
 use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::get;
-use common::{build_offline_resolver, build_proxy_with_hosts};
-use panier::config_file::PanierConfig;
-use panier::server::{AppState, build_router};
+use common::{build_proxy_with_hosts, proxy_url, spawn_panier_server};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tokio::net::TcpListener;
 
-const HOSTS_CONF: &str = "\
-127.0.0.1 allowed.example.test
-";
+const HOSTS_CONF: &str = "127.0.0.1 allowed.example.test\n";
 
 #[derive(Clone, Default)]
 struct SharedLogBuffer(Arc<Mutex<Vec<u8>>>);
@@ -54,7 +50,6 @@ async fn test_concurrent_request_logs_carry_isolated_per_request_span_attributes
         .finish();
     tracing::subscriber::set_global_default(subscriber).unwrap();
 
-    // Spawn mock upstream origin
     let origin_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin_port = origin_listener.local_addr().unwrap().port();
     let origin_app = Router::new().route("/ok", get(|| async { (StatusCode::OK, "ok") }));
@@ -62,40 +57,21 @@ async fn test_concurrent_request_logs_carry_isolated_per_request_span_attributes
         axum::serve(origin_listener, origin_app).await.unwrap();
     });
 
-    // Spawn panier proxy server
     let proxy = build_proxy_with_hosts(Some(vec!["*.example.test"]), Some(vec!["10.0.0.0/8"]));
-    let config = PanierConfig {
-        proxies: HashMap::from([("api".to_string(), proxy)]),
-        ..PanierConfig::default()
-    };
-    let panier_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let panier_port = panier_listener.local_addr().unwrap().port();
-    let app = build_router(AppState {
-        config: Arc::new(config),
-        resolver: build_offline_resolver(HOSTS_CONF),
-    });
-    tokio::spawn(async move {
-        axum::serve(panier_listener, app).await.unwrap();
-    });
+    let panier_port =
+        spawn_panier_server(HashMap::from([("api".to_string(), proxy)]), HOSTS_CONF).await;
 
     let client = reqwest::Client::new();
     let allowed_target = format!("http://allowed.example.test:{origin_port}/ok?foo=bar");
-    let mut allowed_url =
-        url::Url::parse(&format!("http://127.0.0.1:{panier_port}/proxy/api")).unwrap();
-    allowed_url
-        .query_pairs_mut()
-        .append_pair("req", &allowed_target);
-
     let denied_target = format!("http://10.0.0.5:{origin_port}/ok?secret=1");
-    let mut denied_url =
-        url::Url::parse(&format!("http://127.0.0.1:{panier_port}/proxy/api")).unwrap();
-    denied_url
-        .query_pairs_mut()
-        .append_pair("req", &denied_target);
 
     let (ok_resp, denied_resp) = tokio::join!(
-        client.get(allowed_url).send(),
-        client.get(denied_url).send(),
+        client
+            .get(proxy_url(panier_port, "api", &allowed_target))
+            .send(),
+        client
+            .get(proxy_url(panier_port, "api", &denied_target))
+            .send(),
     );
     assert_eq!(ok_resp.unwrap().status(), StatusCode::OK);
     assert_eq!(denied_resp.unwrap().status(), StatusCode::FORBIDDEN);

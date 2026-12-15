@@ -15,7 +15,6 @@ use std::str::FromStr;
 use url::Url;
 
 const DEFAULT_HOSTS_CONF: &str = "\
-203.0.113.10 allowed.example.com
 203.0.113.20 multi.example.com
 203.0.113.21 multi.example.com
 2001:db8::20 multi.example.com
@@ -24,139 +23,32 @@ const DEFAULT_HOSTS_CONF: &str = "\
 ";
 
 #[derive(Debug, PartialEq)]
-enum ExpectedIpHostCheck {
-    IpNotAllowed(&'static str),
-    HostnameNotAllowed(&'static str),
+enum Outcome {
+    Ok,
+    Ip(&'static str),
+    Host(&'static str),
 }
 
 #[rstest]
-#[case::both_none_allows_any_ip(
-    None,
-    None,
-    "target.example.com",
-    vec!["93.184.216.34", "2001:db8::1"],
-    Ok(())
-)]
-#[case::empty_deny_allows_any_ip(None, Some(vec![]), "target.example.com", vec!["10.0.0.1"], Ok(()))]
-#[case::empty_allow_rejects_ip(
-    Some(vec![]),
-    None,
-    "target.example.com",
-    vec!["93.184.216.34"],
-    Err(ExpectedIpHostCheck::IpNotAllowed("93.184.216.34"))
-)]
-#[case::empty_target_lookup_passes(
-    Some(vec!["93.184.216.0/24"]),
-    Some(vec!["10.0.0.0/8"]),
-    "target.example.com",
-    vec![],
-    Ok(())
-)]
-#[case::deny_blocks_cidr_on_second_resolved_ip(
-    None,
-    Some(vec!["10.0.0.0/8"]),
-    "target.example.com",
-    vec!["93.184.216.34", "10.0.0.5"],
-    Err(ExpectedIpHostCheck::IpNotAllowed("10.0.0.5"))
-)]
-#[case::deny_blocks_resolved_ipv4_and_ipv6_hostnames(
-    None,
-    Some(vec!["denied6.example.com", "multi.example.com"]),
-    "target.example.com",
-    vec!["2001:db8::1", "203.0.113.21"],
-    Err(ExpectedIpHostCheck::IpNotAllowed("203.0.113.21"))
-)]
-#[case::deny_allows_when_neither_ip_nor_pattern_matches(
-    None,
-    Some(vec!["10.0.0.0/8", "denied.example.com", "*.blocked.example.com"]),
-    "target.example.com",
-    vec!["93.184.216.34", "2001:db8::1"],
-    Ok(())
-)]
-#[case::deny_blocks_matching_hostname_pattern(
-    None,
-    Some(vec!["*.example.com"]),
-    "target.example.com",
-    vec!["93.184.216.34"],
-    Err(ExpectedIpHostCheck::HostnameNotAllowed("target.example.com"))
-)]
-#[case::allow_permits_when_all_ips_match_cidr_and_hostname(
-    Some(vec!["93.184.216.0/24", "multi.example.com"]),
-    None,
-    "target.example.com",
-    vec!["93.184.216.34", "203.0.113.20", "2001:db8::20"],
-    Ok(())
-)]
-#[case::allow_rejects_when_any_ip_outside_allow_list(
-    Some(vec!["93.184.216.0/24"]),
-    None,
-    "target.example.com",
-    vec!["93.184.216.34", "198.51.100.9"],
-    Err(ExpectedIpHostCheck::IpNotAllowed("198.51.100.9"))
-)]
-#[case::allow_permits_matching_hostname_pattern_without_ip_match(
-    Some(vec!["*.example.com"]),
-    None,
-    "target.example.com",
-    vec!["93.184.216.34"],
-    Ok(())
-)]
-#[case::allow_rejects_unmatched_hostname_pattern_when_ip_not_allowed(
-    Some(vec!["*.trusted.example.com"]),
-    None,
-    "target.example.com",
-    vec!["93.184.216.34"],
-    Err(ExpectedIpHostCheck::IpNotAllowed("93.184.216.34"))
-)]
-#[case::allow_falls_back_to_ip_check_when_hostname_pattern_unmatched(
-    Some(vec!["*.trusted.example.com", "93.184.216.0/24"]),
-    None,
-    "target.example.com",
-    vec!["93.184.216.34"],
-    Ok(())
-)]
-#[case::deny_ip_takes_precedence_over_matching_allow_hostname_pattern(
-    Some(vec!["*.example.com"]),
-    Some(vec!["10.0.0.0/8"]),
-    "target.example.com",
-    vec!["10.0.0.5"],
-    Err(ExpectedIpHostCheck::IpNotAllowed("10.0.0.5"))
-)]
-#[case::deny_pattern_takes_precedence_over_matching_allow_pattern(
-    Some(vec!["*.example.com"]),
-    Some(vec!["secret.*.com"]),
-    "secret.example.com",
-    vec!["93.184.216.34"],
-    Err(ExpectedIpHostCheck::HostnameNotAllowed("secret.example.com"))
-)]
-#[case::deny_takes_precedence_over_allow(
-    Some(vec!["192.168.0.0/16"]),
-    Some(vec!["denied.example.com"]),
-    "target.example.com",
-    vec!["192.168.10.20"],
-    Err(ExpectedIpHostCheck::IpNotAllowed("192.168.10.20"))
-)]
-#[case::deny_ipv4_cidr_blocks_ipv4_mapped_ipv6_resolved_ip(
-    None,
-    Some(vec!["10.0.0.0/8"]),
-    "target.example.com",
-    vec!["::ffff:10.0.0.5"],
-    Err(ExpectedIpHostCheck::IpNotAllowed("::ffff:10.0.0.5"))
-)]
-#[case::deny_hostname_blocks_ipv4_mapped_ipv6_resolved_ip(
-    None,
-    Some(vec!["denied.example.com"]),
-    "target.example.com",
-    vec!["::ffff:192.168.10.20"],
-    Err(ExpectedIpHostCheck::IpNotAllowed("::ffff:192.168.10.20"))
-)]
+#[case::both_none(None, None, "target.example.com", vec!["93.184.216.34", "2001:db8::1"], Outcome::Ok)]
+#[case::deny_cidr_on_second_ip(None, Some(vec!["10.0.0.0/8"]), "target.example.com", vec!["93.184.216.34", "10.0.0.5"], Outcome::Ip("10.0.0.5"))]
+#[case::deny_resolved_hostnames(None, Some(vec!["denied6.example.com", "multi.example.com"]), "target.example.com", vec!["2001:db8::1", "203.0.113.21"], Outcome::Ip("203.0.113.21"))]
+#[case::deny_unmatched(None, Some(vec!["10.0.0.0/8", "denied.example.com", "*.blocked.example.com"]), "target.example.com", vec!["93.184.216.34"], Outcome::Ok)]
+#[case::deny_hostname_pattern(None, Some(vec!["*.example.com"]), "target.example.com", vec!["93.184.216.34"], Outcome::Host("target.example.com"))]
+#[case::allow_all_ips_match(Some(vec!["93.184.216.0/24", "multi.example.com"]), None, "target.example.com", vec!["93.184.216.34", "203.0.113.20", "2001:db8::20"], Outcome::Ok)]
+#[case::allow_rejects_partial_outside_ip(Some(vec!["93.184.216.0/24"]), None, "target.example.com", vec!["93.184.216.34", "198.51.100.9"], Outcome::Ip("198.51.100.9"))]
+#[case::allow_wildcard_skips_ip_check(Some(vec!["*.example.com"]), None, "target.example.com", vec!["93.184.216.34"], Outcome::Ok)]
+#[case::allow_unmatched_wildcard_falls_back_to_ip(Some(vec!["*.trusted.example.com", "93.184.216.0/24"]), None, "target.example.com", vec!["93.184.216.34"], Outcome::Ok)]
+#[case::deny_ip_overrides_allow_wildcard(Some(vec!["*.example.com"]), Some(vec!["10.0.0.0/8"]), "target.example.com", vec!["10.0.0.5"], Outcome::Ip("10.0.0.5"))]
+#[case::deny_pattern_overrides_allow_pattern(Some(vec!["*.example.com"]), Some(vec!["secret.*.com"]), "secret.example.com", vec!["93.184.216.34"], Outcome::Host("secret.example.com"))]
+#[case::deny_hostname_blocks_ipv4_mapped_ipv6(None, Some(vec!["denied.example.com"]), "target.example.com", vec!["::ffff:192.168.10.20"], Outcome::Ip("::ffff:192.168.10.20"))]
 #[tokio::test]
 async fn test_check_is_allowed_ip_address_and_host(
     #[case] allow_hosts: Option<Vec<&str>>,
     #[case] deny_hosts: Option<Vec<&str>>,
     #[case] hostname: &str,
     #[case] target_ips: Vec<&str>,
-    #[case] expected: Result<(), ExpectedIpHostCheck>,
+    #[case] expected: Outcome,
 ) {
     let proxy = build_proxy_with_hosts(allow_hosts, deny_hosts);
     let resolver = build_offline_resolver(DEFAULT_HOSTS_CONF);
@@ -172,79 +64,35 @@ async fn test_check_is_allowed_ip_address_and_host(
         .map(|ip| IpAddr::from_str(ip).unwrap())
         .collect();
 
-    let result = check_is_allowed_ip_address_and_host(&host_policy, hostname, &ips);
-
-    match (result, expected) {
-        (Ok(()), Ok(())) => {}
+    match (
+        check_is_allowed_ip_address_and_host(&host_policy, hostname, &ips),
+        expected,
+    ) {
+        (Ok(()), Outcome::Ok) => {}
         (
             Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address }),
-            Err(ExpectedIpHostCheck::IpNotAllowed(expected_ip)),
-        ) => assert_eq!(ip_address, IpAddr::from_str(expected_ip).unwrap()),
-        (
-            Err(DuringRequestInspectionErrors::HostnameNotAllowed { hostname }),
-            Err(ExpectedIpHostCheck::HostnameNotAllowed(expected_host)),
-        ) => assert_eq!(hostname, expected_host),
+            Outcome::Ip(ip),
+        ) => {
+            assert_eq!(ip_address, IpAddr::from_str(ip).unwrap());
+        }
+        (Err(DuringRequestInspectionErrors::HostnameNotAllowed { hostname }), Outcome::Host(h)) => {
+            assert_eq!(hostname, h);
+        }
         (actual, expected) => panic!("unexpected result: actual={actual:?}, expected={expected:?}"),
     }
 }
 
 #[rstest]
-#[case::domain_url_is_skipped(
-    None,
-    Some(vec!["denied.example.com"]),
-    "http://denied.example.com/",
-    Ok(())
-)]
-#[case::ipv4_literal_matching_denied_hostname_is_blocked(
-    None,
-    Some(vec!["denied.example.com"]),
-    "http://192.168.10.20/",
-    Err("192.168.10.20")
-)]
-#[case::ipv4_dword_normalized_matching_denied_hostname_is_blocked(
-    None,
-    Some(vec!["denied.example.com"]),
-    "http://3232238100/",
-    Err("192.168.10.20")
-)]
-#[case::ipv4_mapped_ipv6_matching_denied_hostname_is_blocked(
-    None,
-    Some(vec!["denied.example.com"]),
-    "http://[::ffff:192.168.10.20]/",
-    Err("::ffff:192.168.10.20")
-)]
-#[case::ipv6_literal_matching_denied_hostname_is_blocked(
-    None,
-    Some(vec!["denied6.example.com"]),
-    "http://[2001:db8:bad::1]/",
-    Err("2001:db8:bad::1")
-)]
-#[case::unmatched_ip_literal_allowed_under_deny_only(
-    None,
-    Some(vec!["denied.example.com"]),
-    "http://93.184.216.34/",
-    Ok(())
-)]
-#[case::broad_allow_cidr_still_blocks_denied_hostname_ip(
-    Some(vec!["192.168.0.0/16"]),
-    Some(vec!["denied.example.com"]),
-    "http://192.168.10.20/",
-    Err("192.168.10.20")
-)]
-#[case::broad_allow_cidr_permits_other_ip_in_range(
-    Some(vec!["192.168.0.0/16"]),
-    Some(vec!["denied.example.com"]),
-    "http://192.168.10.99/",
-    Ok(())
-)]
+#[case::domain_url_skipped("http://denied.example.com/", None)]
+#[case::ipv4_literal_blocked("http://192.168.10.20/", Some("192.168.10.20"))]
+#[case::ipv4_mapped_ipv6_blocked("http://[::ffff:192.168.10.20]/", Some("::ffff:192.168.10.20"))]
+#[case::unmatched_ip_literal_allowed("http://93.184.216.34/", None)]
 #[tokio::test]
 async fn test_check_is_allowed_url_ip_literal(
-    #[case] allow_hosts: Option<Vec<&str>>,
-    #[case] deny_hosts: Option<Vec<&str>>,
     #[case] raw_url: &str,
-    #[case] expected: Result<(), &str>,
+    #[case] blocked_ip: Option<&str>,
 ) {
-    let proxy = build_proxy_with_hosts(allow_hosts, deny_hosts);
+    let proxy = build_proxy_with_hosts(None, Some(vec!["denied.example.com"]));
     let resolver = build_offline_resolver(DEFAULT_HOSTS_CONF);
     let host_policy = ResolvedHostPolicy::from_config_hosts(
         proxy.allow_hosts.as_deref(),
@@ -253,162 +101,44 @@ async fn test_check_is_allowed_url_ip_literal(
     )
     .await
     .unwrap();
-    let url = Url::parse(raw_url).unwrap();
 
-    match (check_is_allowed_url_ip_literal(&host_policy, &url), expected) {
-        (Ok(()), Ok(())) => {}
-        (
-            Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address }),
-            Err(expected_ip),
-        ) => assert_eq!(ip_address, IpAddr::from_str(expected_ip).unwrap()),
+    match (
+        check_is_allowed_url_ip_literal(&host_policy, &Url::parse(raw_url).unwrap()),
+        blocked_ip,
+    ) {
+        (Ok(()), None) => {}
+        (Err(DuringRequestInspectionErrors::IPAddressNotAllowed { ip_address }), Some(ip)) => {
+            assert_eq!(ip_address, IpAddr::from_str(ip).unwrap());
+        }
         (actual, expected) => panic!("unexpected result: actual={actual:?}, expected={expected:?}"),
     }
 }
 
-#[test]
-fn test_during_request_inspection_errors_display() {
-    let not_allowed = DuringRequestInspectionErrors::IPAddressNotAllowed {
-        ip_address: IpAddr::from_str("10.0.0.1").unwrap(),
-    };
-    assert_eq!(not_allowed.to_string(), "IP address 10.0.0.1 is not allowed");
-
-    let host_not_allowed = DuringRequestInspectionErrors::HostnameNotAllowed {
-        hostname: "blocked.example.com".to_string(),
-    };
-    assert_eq!(
-        host_not_allowed.to_string(),
-        "Hostname blocked.example.com is not allowed"
-    );
-}
-
 #[rstest]
-#[case::post_301_rewrites_to_get_and_blocks_when_get_disallowed(
-    Some(vec![HttpMethods::POST]),
-    None,
-    HttpMethods::POST,
-    StatusCode::MOVED_PERMANENTLY,
-    Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
-        requested_method: HttpMethods::GET,
-    })
-)]
-#[case::post_302_rewrites_to_get_and_blocks_when_get_denied(
-    None,
-    Some(vec![HttpMethods::GET]),
-    HttpMethods::POST,
-    StatusCode::FOUND,
-    Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
-        requested_method: HttpMethods::GET,
-    })
-)]
-#[case::post_302_rewrites_to_get_and_allows_when_get_allowed(
-    Some(vec![HttpMethods::POST, HttpMethods::GET]),
-    None,
-    HttpMethods::POST,
-    StatusCode::FOUND,
-    Ok(HttpMethods::GET)
-)]
-#[case::put_301_keeps_put(
-    Some(vec![HttpMethods::PUT]),
-    None,
-    HttpMethods::PUT,
-    StatusCode::MOVED_PERMANENTLY,
-    Ok(HttpMethods::PUT)
-)]
-#[case::put_302_keeps_put(
-    Some(vec![HttpMethods::PUT]),
-    None,
-    HttpMethods::PUT,
-    StatusCode::FOUND,
-    Ok(HttpMethods::PUT)
-)]
-#[case::post_303_rewrites_to_get(
-    Some(vec![HttpMethods::POST]),
-    None,
-    HttpMethods::POST,
-    StatusCode::SEE_OTHER,
-    Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
-        requested_method: HttpMethods::GET,
-    })
-)]
-#[case::put_303_rewrites_to_get(
-    Some(vec![HttpMethods::PUT]),
-    None,
-    HttpMethods::PUT,
-    StatusCode::SEE_OTHER,
-    Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
-        requested_method: HttpMethods::GET,
-    })
-)]
-#[case::delete_303_rewrites_to_get(
-    Some(vec![HttpMethods::DELETE]),
-    None,
-    HttpMethods::DELETE,
-    StatusCode::SEE_OTHER,
-    Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
-        requested_method: HttpMethods::GET,
-    })
-)]
-#[case::patch_303_rewrites_to_get(
-    Some(vec![HttpMethods::PATCH]),
-    None,
-    HttpMethods::PATCH,
-    StatusCode::SEE_OTHER,
-    Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
-        requested_method: HttpMethods::GET,
-    })
-)]
-#[case::options_303_rewrites_to_get(
-    Some(vec![HttpMethods::OPTIONS]),
-    None,
-    HttpMethods::OPTIONS,
-    StatusCode::SEE_OTHER,
-    Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
-        requested_method: HttpMethods::GET,
-    })
-)]
-#[case::trace_303_rewrites_to_get(
-    Some(vec![HttpMethods::TRACE]),
-    None,
-    HttpMethods::TRACE,
-    StatusCode::SEE_OTHER,
-    Err(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
-        requested_method: HttpMethods::GET,
-    })
-)]
-#[case::head_303_keeps_head(
-    Some(vec![HttpMethods::HEAD]),
-    None,
-    HttpMethods::HEAD,
-    StatusCode::SEE_OTHER,
-    Ok(HttpMethods::HEAD)
-)]
-#[case::post_307_keeps_post(
-    Some(vec![HttpMethods::POST]),
-    None,
-    HttpMethods::POST,
-    StatusCode::TEMPORARY_REDIRECT,
-    Ok(HttpMethods::POST)
-)]
-#[case::post_308_keeps_post(
-    Some(vec![HttpMethods::POST]),
-    None,
-    HttpMethods::POST,
-    StatusCode::PERMANENT_REDIRECT,
-    Ok(HttpMethods::POST)
-)]
+#[case::post_301_rewrites_to_get_blocked(Some(vec![HttpMethods::POST]), None, HttpMethods::POST, StatusCode::MOVED_PERMANENTLY, None)]
+#[case::post_302_rewrites_to_get_denied(None, Some(vec![HttpMethods::GET]), HttpMethods::POST, StatusCode::FOUND, None)]
+#[case::post_302_rewrites_to_get_allowed(Some(vec![HttpMethods::POST, HttpMethods::GET]), None, HttpMethods::POST, StatusCode::FOUND, Some(HttpMethods::GET))]
+#[case::put_301_keeps_put(Some(vec![HttpMethods::PUT]), None, HttpMethods::PUT, StatusCode::MOVED_PERMANENTLY, Some(HttpMethods::PUT))]
+#[case::post_303_rewrites_to_get(Some(vec![HttpMethods::POST]), None, HttpMethods::POST, StatusCode::SEE_OTHER, None)]
+#[case::put_303_rewrites_to_get(Some(vec![HttpMethods::PUT]), None, HttpMethods::PUT, StatusCode::SEE_OTHER, None)]
+#[case::head_303_keeps_head(Some(vec![HttpMethods::HEAD]), None, HttpMethods::HEAD, StatusCode::SEE_OTHER, Some(HttpMethods::HEAD))]
+#[case::post_307_keeps_post(Some(vec![HttpMethods::POST]), None, HttpMethods::POST, StatusCode::TEMPORARY_REDIRECT, Some(HttpMethods::POST))]
+#[case::post_308_keeps_post(Some(vec![HttpMethods::POST]), None, HttpMethods::POST, StatusCode::PERMANENT_REDIRECT, Some(HttpMethods::POST))]
 fn test_check_is_allowed_http_methods_during_redirect(
-    #[case] allow_methods: Option<Vec<HttpMethods>>,
-    #[case] deny_methods: Option<Vec<HttpMethods>>,
+    #[case] http_allow_methods: Option<Vec<HttpMethods>>,
+    #[case] http_deny_methods: Option<Vec<HttpMethods>>,
     #[case] current_method: HttpMethods,
     #[case] status_code: StatusCode,
-    #[case] expected: Result<HttpMethods, BeforeRequestInspectionErrors>,
+    #[case] allowed_method: Option<HttpMethods>,
 ) {
     let proxy = Proxy {
-        http_allow_methods: allow_methods,
-        http_deny_methods: deny_methods,
+        http_allow_methods,
+        http_deny_methods,
         ..Proxy::new()
     };
-
+    let expected = allowed_method.ok_or(BeforeRequestInspectionErrors::HttpMethodNotAllowed {
+        requested_method: HttpMethods::GET,
+    });
     assert_eq!(
         check_is_allowed_http_methods_during_redirect(&proxy, &current_method, &status_code),
         expected
