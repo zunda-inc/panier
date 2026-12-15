@@ -20,6 +20,7 @@ fn make_command(listen: Option<&str>, log_level: Option<LevelFilter>) -> PanierC
         config: "panier.yml".to_string(),
         listen: listen.map(str::to_string),
         log_level,
+        json_log: None,
         check_config: false,
     }
 }
@@ -110,6 +111,7 @@ fn test_merge_config_priority_and_preserves_proxies(
         )]),
         listen: ListenAddress::new("192.168.1.10:8000").unwrap(),
         log_level: LevelFilter::WARN,
+        json_log: false,
     };
     let command = make_command(cli_listen, cli_log_level);
 

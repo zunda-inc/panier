@@ -78,6 +78,7 @@ proxies:
     let expected = PanierConfig {
         listen: ListenAddress::new("127.0.0.1:3128").unwrap(),
         log_level: LevelFilter::DEBUG,
+        json_log: false,
         proxies: HashMap::from([
             (
                 "api_gateway".to_string(),
