@@ -1,4 +1,6 @@
 use clap::Parser;
+use clap::builder::{PossibleValuesParser, TypedValueParser};
+use tracing::level_filters::LevelFilter;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -15,8 +17,17 @@ pub struct PanierCommands {
     pub listen: Option<String>,
 
     /// Log level (overrides the value in the configuration file) [default: info]
-    #[arg(long, value_enum, env = "PANIER_LOG_LEVEL")]
-    pub log_level: Option<log::LevelFilter>,
+    #[arg(
+        long,
+        ignore_case = true,
+        env = "PANIER_LOG_LEVEL",
+        value_parser = PossibleValuesParser::new(["off", "error", "warn", "info", "debug", "trace"])
+            .try_map(|s| s.parse::<LevelFilter>())
+    )]
+    pub log_level: Option<LevelFilter>,
+
+    #[arg(short, long, env = "PANIER_JSON_LOG")]
+    pub json_log: Option<bool>,
 
     /// Validate the configuration file only and exit
     #[arg(long)]

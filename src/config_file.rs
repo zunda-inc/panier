@@ -2,11 +2,13 @@ use crate::config_host::ConfigHost;
 use crate::listen_address::ListenAddress;
 use bytesize::ByteSize;
 use enum_display::EnumDisplay;
-use log::LevelFilter;
 use serde::Deserialize;
+use serde_with::{DisplayFromStr, serde_as};
 use std::collections::HashMap;
+use tracing::level_filters::LevelFilter;
 
 /// Root configuration for Panier.
+#[serde_as]
 #[derive(Clone, Deserialize, Debug, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct PanierConfig {
@@ -15,7 +17,10 @@ pub struct PanierConfig {
     /// Address and port the server listens on.
     pub listen: ListenAddress,
     /// Minimum log level to output.
+    #[serde_as(as = "DisplayFromStr")]
     pub log_level: LevelFilter,
+    /// Output log as JSON.
+    pub json_log: bool,
 }
 
 impl Default for PanierConfig {
@@ -23,7 +28,8 @@ impl Default for PanierConfig {
         PanierConfig {
             proxies: HashMap::new(),
             listen: ListenAddress::new("0.0.0.0:8080").unwrap(),
-            log_level: LevelFilter::Info,
+            log_level: LevelFilter::INFO,
+            json_log: false,
         }
     }
 }

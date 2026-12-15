@@ -29,5 +29,9 @@ pub fn merge_config(
             Some(s) => s,
             None => config.log_level,
         },
+        json_log: match command.json_log {
+            Some(s) => s,
+            None => config.json_log,
+        },
     })
 }

@@ -1,4 +1,4 @@
-use log::LevelFilter;
+use clap::Parser;
 use panier::commands::PanierCommands;
 use panier::config_file::{PanierConfig, Protocol, Proxy};
 use panier::config_file_tools::{merge_config, parse_config_file};
@@ -7,6 +7,7 @@ use rstest::rstest;
 use std::collections::HashMap;
 use std::io::{ErrorKind, Write};
 use tempfile::{NamedTempFile, tempdir};
+use tracing::level_filters::LevelFilter;
 
 fn write_temp_config(contents: &str) -> NamedTempFile {
     let mut file = NamedTempFile::new().unwrap();
@@ -19,6 +20,7 @@ fn make_command(listen: Option<&str>, log_level: Option<LevelFilter>) -> PanierC
         config: "panier.yml".to_string(),
         listen: listen.map(str::to_string),
         log_level,
+        json_log: None,
         check_config: false,
     }
 }
@@ -38,7 +40,7 @@ proxies:
 
     let config = parse_config_file(path_str).await.unwrap();
     assert_eq!(config.listen, ListenAddress::new("127.0.0.1:9090").unwrap());
-    assert_eq!(config.log_level, LevelFilter::Warn);
+    assert_eq!(config.log_level, LevelFilter::WARN);
     assert_eq!(
         config.proxies.get("default"),
         Some(&Proxy {
@@ -71,18 +73,27 @@ async fn test_parse_config_file_nonexistent_returns_io_error() {
 #[tokio::test]
 async fn test_parse_config_file_invalid_contents_returns_error(#[case] contents: &str) {
     let temp = write_temp_config(contents);
-    assert!(parse_config_file(temp.path().to_str().unwrap()).await.is_err());
+    assert!(
+        parse_config_file(temp.path().to_str().unwrap())
+            .await
+            .is_err()
+    );
 }
 
 #[rstest]
-#[case::no_cli_overrides(None, None, "192.168.1.10:8000", LevelFilter::Warn)]
-#[case::cli_overrides_listen(Some("127.0.0.1:9000"), None, "127.0.0.1:9000", LevelFilter::Warn)]
-#[case::cli_overrides_log_level(None, Some(LevelFilter::Debug), "192.168.1.10:8000", LevelFilter::Debug)]
+#[case::no_cli_overrides(None, None, "192.168.1.10:8000", LevelFilter::WARN)]
+#[case::cli_overrides_listen(Some("127.0.0.1:9000"), None, "127.0.0.1:9000", LevelFilter::WARN)]
+#[case::cli_overrides_log_level(
+    None,
+    Some(LevelFilter::DEBUG),
+    "192.168.1.10:8000",
+    LevelFilter::DEBUG
+)]
 #[case::cli_overrides_both(
     Some("[::1]:8443"),
-    Some(LevelFilter::Trace),
+    Some(LevelFilter::TRACE),
     "[::1]:8443",
-    LevelFilter::Trace
+    LevelFilter::TRACE
 )]
 fn test_merge_config_priority_and_preserves_proxies(
     #[case] cli_listen: Option<&str>,
@@ -99,7 +110,8 @@ fn test_merge_config_priority_and_preserves_proxies(
             },
         )]),
         listen: ListenAddress::new("192.168.1.10:8000").unwrap(),
-        log_level: LevelFilter::Warn,
+        log_level: LevelFilter::WARN,
+        json_log: false,
     };
     let command = make_command(cli_listen, cli_log_level);
 
@@ -137,4 +149,12 @@ fn test_cli_check_config_outputs_valid_even_with_warn_log_level() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(combined.contains("Your configuration is valid."));
+}
+
+#[test]
+fn test_cli_parses_log_level_filter_and_rejects_invalid() {
+    let parsed = PanierCommands::try_parse_from(["panier", "--log-level", "DEBUG"]).unwrap();
+    assert_eq!(parsed.log_level, Some(LevelFilter::DEBUG));
+
+    assert!(PanierCommands::try_parse_from(["panier", "--log-level", "verbose"]).is_err());
 }
