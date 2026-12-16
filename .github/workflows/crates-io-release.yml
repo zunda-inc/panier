@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     # The environment only accepts runs from main, and crates.io trusts this workflow only when it
     # runs in this environment.
-    environment: crates-io-release
+    environment: release
     permissions:
       contents: read
       id-token: write # For crates-io-auth-action to get a short-lived crates.io token via OIDC
