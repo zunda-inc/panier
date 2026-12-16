@@ -108,3 +108,37 @@ async fn test_concurrent_request_logs_carry_isolated_per_request_span_attributes
 
     assert_ne!(allowed_req_id, denied_req_id);
 }
+
+#[tokio::test]
+async fn test_warn_level_logs_keep_per_request_span_attributes() {
+    let buffer = SharedLogBuffer::default();
+    let writer_buf = buffer.0.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::level_filters::LevelFilter::WARN)
+        .with_ansi(false)
+        .with_writer(move || MutexGuardWriter(writer_buf.clone()))
+        .finish();
+    // Thread-local, so it cannot clash with the global default of the test above. The
+    // current-thread runtime polls the spawned panier server on this same thread.
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let proxy = build_proxy_with_hosts(None, Some(vec!["10.0.0.0/8"]));
+    let panier_port =
+        spawn_panier_server(HashMap::from([("api".to_string(), proxy)]), HOSTS_CONF).await;
+    let denied_target = "http://10.0.0.5/ok?secret=1";
+
+    let resp = reqwest::get(proxy_url(panier_port, "api", denied_target))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    let logs = buffer.contents();
+    let panier_lines: Vec<&str> = logs
+        .lines()
+        .filter(|line| line.contains("panier::request_handler:"))
+        .collect();
+    assert_eq!(panier_lines.len(), 1, "unexpected logs:\n{logs}");
+    assert!(panier_lines[0].contains("WARN"));
+    assert!(panier_lines[0].contains("proxy=api"));
+    assert!(panier_lines[0].contains(denied_target));
+}

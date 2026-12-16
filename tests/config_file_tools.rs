@@ -3,7 +3,7 @@ use panier::config_file::{PanierConfig, Proxy};
 use panier::config_file_tools::{merge_config, parse_config_file};
 use panier::listen_address::{ListenAddress, ListenAddressError};
 use std::collections::HashMap;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use tempfile::NamedTempFile;
 use tracing::level_filters::LevelFilter;
 
@@ -87,4 +87,23 @@ fn test_cli_check_config_outputs_valid_even_with_warn_log_level() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(combined.contains("Your configuration is valid."));
+}
+
+#[test]
+fn test_cli_starts_listening_after_applying_configured_logger() {
+    let config = write_temp_config("json_log: true\n");
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_panier"))
+        .args(["--listen", "127.0.0.1:0", "--config"])
+        .arg(config.path())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The stream ends without this line if the server dies while starting.
+    let started = BufReader::new(child.stderr.take().unwrap())
+        .lines()
+        .map_while(Result::ok)
+        .any(|line| line.contains(r#""message":"Listening on 127.0.0.1:0""#));
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(started);
 }

@@ -1,10 +1,34 @@
 use bytesize::ByteSize;
 use panier::after_request_inspection::{
     AfterRequestInspectionErrors, check_is_allowed_estimated_response_body_size,
-    check_is_allowed_response_code, inspect_after_request, validate_response_content,
+    check_is_allowed_response_code, check_is_not_unfollowed_redirect, inspect_after_request,
+    validate_response_content,
 };
 use panier::config_file::{HttpResponseValidateContent, HttpResponseValidateContentType, Proxy};
 use rstest::rstest;
+
+#[rstest]
+#[case::created_with_location(201, true, true)]
+#[case::not_modified(304, false, true)]
+#[case::lower_bound(300, true, false)]
+#[case::temporary_redirect(307, true, false)]
+#[case::upper_bound(399, true, false)]
+#[case::client_error_with_location(400, true, true)]
+fn test_check_is_not_unfollowed_redirect(
+    #[case] code: u16,
+    #[case] has_location_header: bool,
+    #[case] allowed: bool,
+) {
+    let expected = if allowed {
+        Ok(())
+    } else {
+        Err(AfterRequestInspectionErrors::UnfollowedRedirect { code })
+    };
+    assert_eq!(
+        check_is_not_unfollowed_redirect(code, has_location_header),
+        expected
+    );
+}
 
 #[rstest]
 #[case::both_none(None, None, 500, true)]
@@ -152,15 +176,18 @@ fn test_check_is_allowed_estimated_response_body_size(
 }
 
 #[test]
-fn test_inspect_after_request_collects_status_and_size_results() {
+fn test_inspect_after_request_collects_redirect_status_and_size_results() {
     let proxy = Proxy {
         http_response_allow_status_codes: Some(vec![200]),
         http_response_size_limit: Some(ByteSize::b(50)),
         ..Proxy::new()
     };
-    assert_eq!(inspect_after_request(&proxy, 200, 50), vec![Ok(()), Ok(())]);
+    assert_eq!(
+        inspect_after_request(&proxy, 200, false, 50),
+        vec![Ok(()), Ok(()), Ok(())]
+    );
     assert!(
-        inspect_after_request(&proxy, 500, 60)
+        inspect_after_request(&proxy, 307, true, 60)
             .iter()
             .all(Result::is_err)
     );

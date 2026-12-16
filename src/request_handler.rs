@@ -62,7 +62,9 @@ pub async fn on_proxy_request(
         Ok(Validated(Query(q))) => q.req.as_str(),
         Err(_) => "-",
     };
-    let span = tracing::info_span!(
+    // `WARN` rather than `INFO`: with `log_level: warn` an `INFO` span is disabled, and warnings
+    // logged inside it would lose these request attributes.
+    let span = tracing::warn_span!(
         "proxy_request",
         req_id = %request_id,
         %method,
@@ -233,6 +235,7 @@ async fn handle_proxy_request(
     let after_request_inspection_results = inspect_after_request(
         proxy,
         upstream_resp.status().as_u16(),
+        upstream_resp.headers().contains_key(header::LOCATION),
         upstream_resp.content_length().unwrap_or(0),
     );
 

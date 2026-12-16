@@ -163,7 +163,9 @@ panier checks both the URL host before connecting and the IP addresses returned 
 - panier follows `3xx` redirects on the proxy side up to `http_max_redirects` and never returns raw
   `Location` headers to the caller. Every redirect hop is re-checked against protocol, port, host,
   IP, and HTTP method rules, including method changes across redirects (`POST` to `GET` on
-  `301`/`302`, and non-`HEAD` to `GET` on `303`).
+  `301`/`302`, and non-`HEAD` to `GET` on `303`). A redirect that panier cannot follow is rejected
+  with `502 Bad Gateway`. This includes any `307`/`308` response to a request that carries a body,
+  because request bodies are streamed and cannot be replayed.
 - The incoming `Host` header and RFC 9110 hop-by-hop headers (`Connection`, `Keep-Alive`,
   `Proxy-Authenticate`, `Proxy-Authorization`, `Proxy-Connection`, `TE`, `Trailer`,
   `Transfer-Encoding`, `Upgrade`, and any header named in `Connection`) are always stripped on both

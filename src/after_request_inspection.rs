@@ -8,6 +8,8 @@ use thiserror::Error;
 
 #[derive(Error, Debug, PartialEq)]
 pub enum AfterRequestInspectionErrors {
+    #[error("Redirect response {code} cannot be followed")]
+    UnfollowedRedirect { code: u16 },
     #[error("Response code {code} is not allowed")]
     NotAllowedResponseCode { code: u16 },
     #[error("Response body size {estimated_size_bytes} exceeds limit {max_size_bytes}")]
@@ -25,6 +27,21 @@ pub enum AfterRequestInspectionErrors {
     MaxNestDepthExceeded { max_nest_depth: usize },
     #[error("Response content node count exceeds maximum allowed nodes {max_nodes}")]
     MaxNodesExceeded { max_nodes: u32 },
+}
+
+/// `reqwest` returns a `3xx` response unfollowed when it cannot replay the streamed request body or
+/// cannot resolve `Location`. Relaying it would let the caller follow `Location` outside panier.
+pub fn check_is_not_unfollowed_redirect(
+    response_code: u16,
+    has_location_header: bool,
+) -> Result<(), AfterRequestInspectionErrors> {
+    if (300..400).contains(&response_code) && has_location_header {
+        return Err(AfterRequestInspectionErrors::UnfollowedRedirect {
+            code: response_code,
+        });
+    }
+
+    Ok(())
 }
 
 pub fn check_is_allowed_response_code(
@@ -73,9 +90,11 @@ pub fn check_is_allowed_estimated_response_body_size(
 pub fn inspect_after_request(
     proxy: &Proxy,
     response_code: u16,
+    has_location_header: bool,
     estimated_body_size_bytes: u64,
 ) -> Vec<Result<(), AfterRequestInspectionErrors>> {
     vec![
+        check_is_not_unfollowed_redirect(response_code, has_location_header),
         check_is_allowed_response_code(proxy, response_code),
         check_is_allowed_estimated_response_body_size(proxy, estimated_body_size_bytes),
     ]
