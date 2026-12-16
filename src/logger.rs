@@ -19,8 +19,6 @@ pub fn initialize_default_logger() {
 }
 
 pub fn build_layer(log_level: LevelFilter, use_json: bool) -> BoxedLayer {
-    // The level is composed with `and_then`, not `with_filter`: a `Filtered` layer is given its
-    // filter ID when the subscriber is built, so one swapped in through the reload handle has none.
     if use_json {
         return tracing_subscriber::fmt::layer()
             .with_writer(std::io::stderr)
