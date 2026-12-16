@@ -13,7 +13,7 @@ jobs:
   build:
     runs-on: ${{ matrix.os }}
     # The environment only accepts runs from main.
-    environment: crates-io-release
+    environment: release
     permissions:
       contents: read
       packages: write
@@ -56,7 +56,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     # The environment only accepts runs from main.
-    environment: crates-io-release
+    environment: release
     permissions:
       contents: read
       packages: write

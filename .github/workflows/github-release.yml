@@ -70,7 +70,7 @@ jobs:
     needs: [version, build]
     runs-on: ubuntu-latest
     # The environment only accepts runs from main.
-    environment: crates-io-release
+    environment: release
     permissions:
       contents: write # For action-gh-release to create the tag and the release
     steps:
