@@ -5,27 +5,44 @@ use panier::after_request_inspection::{
     validate_response_content,
 };
 use panier::config_file::{HttpResponseValidateContent, HttpResponseValidateContentType, Proxy};
+use reqwest::StatusCode;
+use reqwest::header::{HeaderMap, HeaderValue, LOCATION};
 use rstest::rstest;
 
+fn response_headers(has_location: bool) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    if has_location {
+        headers.insert(LOCATION, HeaderValue::from_static("http://10.0.0.5/"));
+    }
+    headers
+}
+
 #[rstest]
-#[case::created_with_location(201, true, true)]
-#[case::not_modified(304, false, true)]
-#[case::lower_bound(300, true, false)]
-#[case::temporary_redirect(307, true, false)]
-#[case::upper_bound(399, true, false)]
-#[case::client_error_with_location(400, true, true)]
+#[case::multiple_choices(StatusCode::MULTIPLE_CHOICES, true, false)]
+#[case::moved_permanently(StatusCode::MOVED_PERMANENTLY, true, false)]
+#[case::found(StatusCode::FOUND, true, false)]
+#[case::see_other(StatusCode::SEE_OTHER, true, false)]
+#[case::temporary_redirect(StatusCode::TEMPORARY_REDIRECT, true, false)]
+#[case::permanent_redirect(StatusCode::PERMANENT_REDIRECT, true, false)]
+#[case::status_code_not_understood(StatusCode::from_u16(399).unwrap(), true, false)]
+#[case::found_without_location(StatusCode::FOUND, false, true)]
+#[case::not_modified(StatusCode::NOT_MODIFIED, false, true)]
+#[case::created_with_location(StatusCode::CREATED, true, true)]
+#[case::bad_request_with_location(StatusCode::BAD_REQUEST, true, true)]
 fn test_check_is_not_unfollowed_redirect(
-    #[case] code: u16,
-    #[case] has_location_header: bool,
+    #[case] status_code: StatusCode,
+    #[case] has_location: bool,
     #[case] allowed: bool,
 ) {
     let expected = if allowed {
         Ok(())
     } else {
-        Err(AfterRequestInspectionErrors::UnfollowedRedirect { code })
+        Err(AfterRequestInspectionErrors::UnfollowedRedirect {
+            code: status_code.as_u16(),
+        })
     };
     assert_eq!(
-        check_is_not_unfollowed_redirect(code, has_location_header),
+        check_is_not_unfollowed_redirect(status_code, &response_headers(has_location)),
         expected
     );
 }
@@ -183,12 +200,17 @@ fn test_inspect_after_request_collects_redirect_status_and_size_results() {
         ..Proxy::new()
     };
     assert_eq!(
-        inspect_after_request(&proxy, 200, false, 50),
+        inspect_after_request(&proxy, StatusCode::OK, &response_headers(false), 50),
         vec![Ok(()), Ok(()), Ok(())]
     );
     assert!(
-        inspect_after_request(&proxy, 307, true, 60)
-            .iter()
-            .all(Result::is_err)
+        inspect_after_request(
+            &proxy,
+            StatusCode::TEMPORARY_REDIRECT,
+            &response_headers(true),
+            60
+        )
+        .iter()
+        .all(Result::is_err)
     );
 }

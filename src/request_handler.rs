@@ -234,8 +234,8 @@ async fn handle_proxy_request(
     // after request inspection
     let after_request_inspection_results = inspect_after_request(
         proxy,
-        upstream_resp.status().as_u16(),
-        upstream_resp.headers().contains_key(header::LOCATION),
+        upstream_resp.status(),
+        upstream_resp.headers(),
         upstream_resp.content_length().unwrap_or(0),
     );
 

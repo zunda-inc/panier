@@ -2,6 +2,8 @@ use crate::config_file::{HttpResponseValidateContent, HttpResponseValidateConten
 use crate::json_depth_visitor::JsonDepthVisitor;
 use jiter::JsonErrorType;
 use jiter::serde::JiterDeserializer;
+use reqwest::StatusCode;
+use reqwest::header::{HeaderMap, LOCATION};
 use roxmltree::ParsingOptions;
 use serde::de::DeserializeSeed;
 use thiserror::Error;
@@ -29,15 +31,17 @@ pub enum AfterRequestInspectionErrors {
     MaxNodesExceeded { max_nodes: u32 },
 }
 
-/// `reqwest` returns a `3xx` response unfollowed when it cannot replay the streamed request body or
-/// cannot resolve `Location`. Relaying it would let the caller follow `Location` outside panier.
+/// RFC 9110 §15.4 lets a user agent redirect automatically to `Location` on any `3xx` response,
+/// even when it does not understand the specific status code. A `3xx` that `reqwest` hands back
+/// with `Location` still set is one it did not follow, and relaying it would let the caller follow
+/// `Location` outside panier.
 pub fn check_is_not_unfollowed_redirect(
-    response_code: u16,
-    has_location_header: bool,
+    status_code: StatusCode,
+    headers: &HeaderMap,
 ) -> Result<(), AfterRequestInspectionErrors> {
-    if (300..400).contains(&response_code) && has_location_header {
+    if status_code.is_redirection() && headers.contains_key(LOCATION) {
         return Err(AfterRequestInspectionErrors::UnfollowedRedirect {
-            code: response_code,
+            code: status_code.as_u16(),
         });
     }
 
@@ -89,13 +93,13 @@ pub fn check_is_allowed_estimated_response_body_size(
 
 pub fn inspect_after_request(
     proxy: &Proxy,
-    response_code: u16,
-    has_location_header: bool,
+    status_code: StatusCode,
+    headers: &HeaderMap,
     estimated_body_size_bytes: u64,
 ) -> Vec<Result<(), AfterRequestInspectionErrors>> {
     vec![
-        check_is_not_unfollowed_redirect(response_code, has_location_header),
-        check_is_allowed_response_code(proxy, response_code),
+        check_is_not_unfollowed_redirect(status_code, headers),
+        check_is_allowed_response_code(proxy, status_code.as_u16()),
         check_is_allowed_estimated_response_body_size(proxy, estimated_body_size_bytes),
     ]
 }
