@@ -4,9 +4,12 @@ use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::get;
 use common::{build_proxy_with_hosts, proxy_url, spawn_panier_server};
+use rstest::rstest;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tokio::net::TcpListener;
+use tracing::level_filters::LevelFilter;
+use tracing_subscriber::fmt::format::FmtSpan;
 
 const HOSTS_CONF: &str = "127.0.0.1 allowed.example.test\n";
 
@@ -109,12 +112,20 @@ async fn test_concurrent_request_logs_carry_isolated_per_request_span_attributes
     assert_ne!(allowed_req_id, denied_req_id);
 }
 
+#[rstest]
+#[case::warn_event(LevelFilter::WARN, FmtSpan::NONE)]
+// The handler logs nothing at `ERROR`, so the span's creation is logged to observe it.
+#[case::error_span(LevelFilter::ERROR, FmtSpan::NEW)]
 #[tokio::test]
-async fn test_warn_level_logs_keep_per_request_span_attributes() {
+async fn test_restrictive_log_levels_keep_per_request_span_attributes(
+    #[case] max_level: LevelFilter,
+    #[case] span_events: FmtSpan,
+) {
     let buffer = SharedLogBuffer::default();
     let writer_buf = buffer.0.clone();
     let subscriber = tracing_subscriber::fmt()
-        .with_max_level(tracing::level_filters::LevelFilter::WARN)
+        .with_max_level(max_level)
+        .with_span_events(span_events)
         .with_ansi(false)
         .with_writer(move || MutexGuardWriter(writer_buf.clone()))
         .finish();
@@ -138,7 +149,6 @@ async fn test_warn_level_logs_keep_per_request_span_attributes() {
         .filter(|line| line.contains("panier::request_handler:"))
         .collect();
     assert_eq!(panier_lines.len(), 1, "unexpected logs:\n{logs}");
-    assert!(panier_lines[0].contains("WARN"));
     assert!(panier_lines[0].contains("proxy=api"));
     assert!(panier_lines[0].contains(denied_target));
 }

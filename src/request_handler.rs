@@ -62,9 +62,8 @@ pub async fn on_proxy_request(
         Ok(Validated(Query(q))) => q.req.as_str(),
         Err(_) => "-",
     };
-    // `WARN` rather than `INFO`: with `log_level: warn` an `INFO` span is disabled, and warnings
-    // logged inside it would lose these request attributes.
-    let span = tracing::warn_span!(
+    // An `ERROR` span stays enabled at every `log_level`, so all logs keep these attributes.
+    let span = tracing::error_span!(
         "proxy_request",
         req_id = %request_id,
         %method,
