@@ -1,0 +1,52 @@
+# RSS/Atom feed reader: poll the feed URLs that users subscribe to.
+#
+# Feed URLs are user input and their bodies go straight into an XML parser. This profile only
+# reaches public hosts, and returns a feed only after parsing it as XML: no DOCTYPE (so no XXE or
+# entity expansion) and a bounded number of nodes. Conditional requests pass through, so an
+# unchanged feed comes back as a bodyless 304.
+#
+# Try it:
+#
+#   panier --config samples/rss_feed_reader.yml
+#
+#   # 200: a feed
+#   curl --get "http://127.0.0.1:8080/proxy/feed" \
+#     --data-urlencode "req=https://blog.rust-lang.org/feed.xml"
+#
+#   # 502: an HTML page is not a feed
+#   curl --get "http://127.0.0.1:8080/proxy/feed" \
+#     --data-urlencode "req=https://example.com/"
+
+listen: "127.0.0.1:8080"
+
+proxies:
+  feed:
+    allow_protocols: [http, https]
+    allow_ports: [80, 443]
+    # Loopback, private, and link-local ranges, matched against the URL host and the addresses it
+    # resolves to.
+    deny_hosts:
+      - "0.0.0.0/8"
+      - "10.0.0.0/8"
+      - "100.64.0.0/10"
+      - "127.0.0.0/8"
+      - "169.254.0.0/16"
+      - "172.16.0.0/12"
+      - "192.168.0.0/16"
+      - "::/128"
+      - "::1/128"
+      - "fc00::/7"
+      - "fe80::/10"
+    http_allow_methods: [get]
+    # Feeds are often moved or upgraded to https. Every hop must pass the rules above.
+    http_max_redirects: 5
+    # If-None-Match and If-Modified-Since let an unchanged feed answer 304 Not Modified.
+    http_request_pass_headers: ["Accept", "User-Agent", "If-None-Match", "If-Modified-Since"]
+    http_response_allow_status_codes: [200, 304]
+    http_response_size_limit: "5MB"
+    # Feeds that are not UTF-8 or that declare a DOCTYPE are rejected with 502.
+    http_response_validate_content:
+      content_type: xml
+      max_nodes: 20000
+    # The caller stores ETag and Last-Modified and sends them back on its next poll.
+    http_response_pass_headers: ["Content-Type", "ETag", "Last-Modified"]

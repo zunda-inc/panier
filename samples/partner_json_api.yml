@@ -1,0 +1,41 @@
+# Partner JSON API: call a fixed set of API hosts and accept nothing but JSON from them.
+#
+# You choose the destinations here, not your users, so they go in allow_hosts. panier resolves each
+# exact hostname at the start of a request and connects only to those addresses; any other host,
+# IP literal, or redirect target is refused. Only 200 responses that parse as JSON are returned,
+# so every upstream body your code receives through this profile has already been validated.
+#
+# data.iana.org, IANA's public registry data, stands in for your partner's API host. Replace it
+# with the hosts you call. Every exact hostname listed here must resolve, or requests fail with 502.
+#
+# Try it:
+#
+#   panier --config samples/partner_json_api.yml
+#
+#   # 200: a JSON document
+#   curl --get "http://127.0.0.1:8080/proxy/partner_api" \
+#     --data-urlencode "req=https://data.iana.org/rdap/dns.json"
+#
+#   # 502: the same host, but the body is not JSON
+#   curl --get "http://127.0.0.1:8080/proxy/partner_api" \
+#     --data-urlencode "req=https://data.iana.org/TLD/tlds-alpha-by-domain.txt"
+#
+#   # 403: a host that is not on the list
+#   curl --get "http://127.0.0.1:8080/proxy/partner_api" \
+#     --data-urlencode "req=https://example.com/"
+
+listen: "127.0.0.1:8080"
+
+proxies:
+  partner_api:
+    allow_protocols: [https]
+    allow_ports: [443]
+    allow_hosts: ["data.iana.org"]
+    http_allow_methods: [get]
+    # Authorization is safe to forward here because it can only reach the hosts listed above.
+    http_request_pass_headers: ["Accept", "Authorization", "User-Agent"]
+    http_response_allow_status_codes: [200]
+    http_response_size_limit: "5MB"
+    http_response_validate_content:
+      content_type: json
+      max_nest_depth: 32

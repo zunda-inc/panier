@@ -1,0 +1,41 @@
+# Wildcard subdomain allow-list: reach one domain and its subdomains, and nothing else.
+#
+# Use this when the exact hostnames are not known in advance, for example when each of your
+# customers has a subdomain on a service you integrate with. panier matches a wildcard against the
+# hostname only, because "*.example.com" cannot be resolved to a fixed set of addresses. The
+# private-network deny-list is therefore what stops a subdomain that resolves to an internal
+# address.
+#
+# Try it:
+#
+#   panier --config samples/wildcard_subdomain_allow_list.yml
+#
+#   # 200: a subdomain
+#   curl --get "http://127.0.0.1:8080/proxy/tenant_api" \
+#     --data-urlencode "req=https://www.example.com/"
+#
+#   # 403: a different domain
+#   curl --get "http://127.0.0.1:8080/proxy/tenant_api" \
+#     --data-urlencode "req=https://example.org/"
+
+listen: "127.0.0.1:8080"
+
+proxies:
+  tenant_api:
+    allow_protocols: [https]
+    allow_ports: [443]
+    # "*.example.com" does not match the bare "example.com", so list it as well if you need it.
+    allow_hosts: ["example.com", "*.example.com"]
+    # Loopback, private, and link-local ranges. deny_hosts takes precedence over allow_hosts.
+    deny_hosts:
+      - "0.0.0.0/8"
+      - "10.0.0.0/8"
+      - "100.64.0.0/10"
+      - "127.0.0.0/8"
+      - "169.254.0.0/16"
+      - "172.16.0.0/12"
+      - "192.168.0.0/16"
+      - "::/128"
+      - "::1/128"
+      - "fc00::/7"
+      - "fe80::/10"

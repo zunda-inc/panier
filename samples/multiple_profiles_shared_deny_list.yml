@@ -1,0 +1,74 @@
+# Multiple profiles on one panier instance, sharing one private-network deny-list.
+#
+# Each profile is served at /proxy/<name> and applies only its own rules. The deny-list is written
+# once with a YAML anchor (&private_networks) and reused through aliases (*private_networks), so
+# the profiles cannot drift apart. The anchor has to sit on a value inside a profile, because
+# panier rejects unknown top-level keys and YAML merge keys (<<).
+#
+# Logs are written as JSON, one object per line, for a log collector.
+#
+# Try it:
+#
+#   panier --config samples/multiple_profiles_shared_deny_list.yml
+#
+#   # 200: the link_preview profile
+#   curl --get "http://127.0.0.1:8080/proxy/link_preview" \
+#     --data-urlencode "req=https://example.com/"
+#
+#   # 403: the shared deny-list applies to the feed profile as well
+#   curl --get "http://127.0.0.1:8080/proxy/feed" \
+#     --data-urlencode "req=http://127.0.0.1/feed.xml"
+
+listen: "127.0.0.1:8080"
+json_log: true
+
+proxies:
+  # Same rules as webhook_delivery.yml.
+  webhook:
+    allow_protocols: [https]
+    allow_ports: [443]
+    # Loopback, private, and link-local ranges. Defined once here and reused by the profiles below.
+    deny_hosts: &private_networks
+      - "0.0.0.0/8"
+      - "10.0.0.0/8"
+      - "100.64.0.0/10"
+      - "127.0.0.0/8"
+      - "169.254.0.0/16"
+      - "172.16.0.0/12"
+      - "192.168.0.0/16"
+      - "::/128"
+      - "::1/128"
+      - "fc00::/7"
+      - "fe80::/10"
+    http_allow_methods: [post]
+    http_max_redirects: 0
+    http_request_size_limit: "1MB"
+    http_request_pass_headers: ["Content-Type", "User-Agent", "X-Webhook-Signature"]
+    http_response_size_limit: "64KB"
+
+  # Same rules as link_preview.yml.
+  link_preview:
+    allow_protocols: [http, https]
+    allow_ports: [80, 443]
+    deny_hosts: *private_networks
+    http_allow_methods: [get]
+    http_max_redirects: 5
+    http_request_pass_headers: ["Accept", "Accept-Language", "User-Agent"]
+    http_response_allow_status_codes: [200]
+    http_response_size_limit: "2MB"
+    http_response_pass_headers: ["Content-Type"]
+
+  # Same rules as rss_feed_reader.yml.
+  feed:
+    allow_protocols: [http, https]
+    allow_ports: [80, 443]
+    deny_hosts: *private_networks
+    http_allow_methods: [get]
+    http_max_redirects: 5
+    http_request_pass_headers: ["Accept", "User-Agent", "If-None-Match", "If-Modified-Since"]
+    http_response_allow_status_codes: [200, 304]
+    http_response_size_limit: "5MB"
+    http_response_validate_content:
+      content_type: xml
+      max_nodes: 20000
+    http_response_pass_headers: ["Content-Type", "ETag", "Last-Modified"]
