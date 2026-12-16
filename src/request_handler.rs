@@ -62,7 +62,8 @@ pub async fn on_proxy_request(
         Ok(Validated(Query(q))) => q.req.as_str(),
         Err(_) => "-",
     };
-    let span = tracing::info_span!(
+    // An `ERROR` span stays enabled at every `log_level`, so all logs keep these attributes.
+    let span = tracing::error_span!(
         "proxy_request",
         req_id = %request_id,
         %method,
@@ -232,7 +233,8 @@ async fn handle_proxy_request(
     // after request inspection
     let after_request_inspection_results = inspect_after_request(
         proxy,
-        upstream_resp.status().as_u16(),
+        upstream_resp.status(),
+        upstream_resp.headers(),
         upstream_resp.content_length().unwrap_or(0),
     );
 

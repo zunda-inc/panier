@@ -40,7 +40,8 @@ pub fn map_before_request_inspection_results_when_error(
 
 pub fn map_after_request_inspection_error(err: &AfterRequestInspectionErrors) -> Response {
     let status_code = match err {
-        AfterRequestInspectionErrors::NotAllowedResponseCode { .. }
+        AfterRequestInspectionErrors::UnfollowedRedirect { .. }
+        | AfterRequestInspectionErrors::NotAllowedResponseCode { .. }
         | AfterRequestInspectionErrors::ResponseBodyTooLarge { .. }
         | AfterRequestInspectionErrors::ResponseBodyLimitExceeded { .. }
         | AfterRequestInspectionErrors::InvalidResponseContent { .. }

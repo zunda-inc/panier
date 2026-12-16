@@ -1,10 +1,51 @@
 use bytesize::ByteSize;
 use panier::after_request_inspection::{
     AfterRequestInspectionErrors, check_is_allowed_estimated_response_body_size,
-    check_is_allowed_response_code, inspect_after_request, validate_response_content,
+    check_is_allowed_response_code, check_is_not_unfollowed_redirect, inspect_after_request,
+    validate_response_content,
 };
 use panier::config_file::{HttpResponseValidateContent, HttpResponseValidateContentType, Proxy};
+use reqwest::StatusCode;
+use reqwest::header::{HeaderMap, HeaderValue, LOCATION};
 use rstest::rstest;
+
+fn response_headers(has_location: bool) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    if has_location {
+        headers.insert(LOCATION, HeaderValue::from_static("http://10.0.0.5/"));
+    }
+    headers
+}
+
+#[rstest]
+#[case::multiple_choices(StatusCode::MULTIPLE_CHOICES, true, false)]
+#[case::moved_permanently(StatusCode::MOVED_PERMANENTLY, true, false)]
+#[case::found(StatusCode::FOUND, true, false)]
+#[case::see_other(StatusCode::SEE_OTHER, true, false)]
+#[case::temporary_redirect(StatusCode::TEMPORARY_REDIRECT, true, false)]
+#[case::permanent_redirect(StatusCode::PERMANENT_REDIRECT, true, false)]
+#[case::status_code_not_understood(StatusCode::from_u16(399).unwrap(), true, false)]
+#[case::found_without_location(StatusCode::FOUND, false, true)]
+#[case::not_modified(StatusCode::NOT_MODIFIED, false, true)]
+#[case::created_with_location(StatusCode::CREATED, true, true)]
+#[case::bad_request_with_location(StatusCode::BAD_REQUEST, true, true)]
+fn test_check_is_not_unfollowed_redirect(
+    #[case] status_code: StatusCode,
+    #[case] has_location: bool,
+    #[case] allowed: bool,
+) {
+    let expected = if allowed {
+        Ok(())
+    } else {
+        Err(AfterRequestInspectionErrors::UnfollowedRedirect {
+            code: status_code.as_u16(),
+        })
+    };
+    assert_eq!(
+        check_is_not_unfollowed_redirect(status_code, &response_headers(has_location)),
+        expected
+    );
+}
 
 #[rstest]
 #[case::both_none(None, None, 500, true)]
@@ -152,16 +193,24 @@ fn test_check_is_allowed_estimated_response_body_size(
 }
 
 #[test]
-fn test_inspect_after_request_collects_status_and_size_results() {
+fn test_inspect_after_request_collects_redirect_status_and_size_results() {
     let proxy = Proxy {
         http_response_allow_status_codes: Some(vec![200]),
         http_response_size_limit: Some(ByteSize::b(50)),
         ..Proxy::new()
     };
-    assert_eq!(inspect_after_request(&proxy, 200, 50), vec![Ok(()), Ok(())]);
+    assert_eq!(
+        inspect_after_request(&proxy, StatusCode::OK, &response_headers(false), 50),
+        vec![Ok(()), Ok(()), Ok(())]
+    );
     assert!(
-        inspect_after_request(&proxy, 500, 60)
-            .iter()
-            .all(Result::is_err)
+        inspect_after_request(
+            &proxy,
+            StatusCode::TEMPORARY_REDIRECT,
+            &response_headers(true),
+            60
+        )
+        .iter()
+        .all(Result::is_err)
     );
 }

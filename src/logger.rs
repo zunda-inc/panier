@@ -23,14 +23,14 @@ pub fn build_layer(log_level: LevelFilter, use_json: bool) -> BoxedLayer {
         return tracing_subscriber::fmt::layer()
             .with_writer(std::io::stderr)
             .json()
-            .with_filter(log_level)
+            .and_then(log_level)
             .boxed();
     }
 
     tracing_subscriber::fmt::layer()
         .with_writer(std::io::stderr)
         .with_ansi(std::io::stderr().is_terminal())
-        .with_filter(log_level)
+        .and_then(log_level)
         .boxed()
 }
 

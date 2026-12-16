@@ -1,0 +1,42 @@
+# Link preview: fetch pages that users paste into your app, to read titles and Open Graph tags.
+#
+# Try it:
+#
+#   panier --config samples/link_preview.yml
+#
+#   # 200: a public page
+#   curl --get "http://127.0.0.1:8080/proxy/link_preview" \
+#     --data-urlencode "req=https://example.com/"
+#
+#   # 403: a URL that points at an internal address
+#   curl --get "http://127.0.0.1:8080/proxy/link_preview" \
+#     --data-urlencode "req=http://169.254.169.254/latest/meta-data/"
+
+listen: "127.0.0.1:8080"
+
+proxies:
+  link_preview:
+    allow_protocols: [http, https]
+    allow_ports: [80, 443]
+    # Loopback, private, and link-local ranges: no URL may point at or resolve to them.
+    deny_hosts:
+      - "0.0.0.0/8"
+      - "10.0.0.0/8"
+      - "100.64.0.0/10"
+      - "127.0.0.0/8"
+      - "169.254.0.0/16"
+      - "172.16.0.0/12"
+      - "192.168.0.0/16"
+      - "::/128"
+      - "::1/128"
+      - "fc00::/7"
+      - "fe80::/10"
+    http_allow_methods: [get]
+    # Shortened links and http-to-https upgrades redirect. Every hop must pass the rules above.
+    http_max_redirects: 5
+    # No Accept-Encoding: pages arrive uncompressed, so the size limit caps their real size.
+    http_request_pass_headers: ["Accept", "Accept-Language", "User-Agent"]
+    http_response_allow_status_codes: [200]
+    http_response_size_limit: "2MB"
+    # Only Content-Type comes back. Set-Cookie and the other upstream headers are dropped.
+    http_response_pass_headers: ["Content-Type"]

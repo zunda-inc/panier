@@ -4,9 +4,12 @@ use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::get;
 use common::{build_proxy_with_hosts, proxy_url, spawn_panier_server};
+use rstest::rstest;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tokio::net::TcpListener;
+use tracing::level_filters::LevelFilter;
+use tracing_subscriber::fmt::format::FmtSpan;
 
 const HOSTS_CONF: &str = "127.0.0.1 allowed.example.test\n";
 
@@ -107,4 +110,44 @@ async fn test_concurrent_request_logs_carry_isolated_per_request_span_attributes
     assert_eq!(denied_req_id, extract_req_id(denied_lines[1]));
 
     assert_ne!(allowed_req_id, denied_req_id);
+}
+
+#[rstest]
+#[case::warn_event(LevelFilter::WARN, FmtSpan::NONE)]
+// The handler logs nothing at `ERROR`, so the span's creation is logged to observe it.
+#[case::error_span(LevelFilter::ERROR, FmtSpan::NEW)]
+#[tokio::test]
+async fn test_restrictive_log_levels_keep_per_request_span_attributes(
+    #[case] max_level: LevelFilter,
+    #[case] span_events: FmtSpan,
+) {
+    let buffer = SharedLogBuffer::default();
+    let writer_buf = buffer.0.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(max_level)
+        .with_span_events(span_events)
+        .with_ansi(false)
+        .with_writer(move || MutexGuardWriter(writer_buf.clone()))
+        .finish();
+    // Thread-local to avoid the global default above; the server task runs on this same thread.
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let proxy = build_proxy_with_hosts(None, Some(vec!["10.0.0.0/8"]));
+    let panier_port =
+        spawn_panier_server(HashMap::from([("api".to_string(), proxy)]), HOSTS_CONF).await;
+    let denied_target = "http://10.0.0.5/ok?secret=1";
+
+    let resp = reqwest::get(proxy_url(panier_port, "api", denied_target))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    let logs = buffer.contents();
+    let panier_lines: Vec<&str> = logs
+        .lines()
+        .filter(|line| line.contains("panier::request_handler:"))
+        .collect();
+    assert_eq!(panier_lines.len(), 1, "unexpected logs:\n{logs}");
+    assert!(panier_lines[0].contains("proxy=api"));
+    assert!(panier_lines[0].contains(denied_target));
 }

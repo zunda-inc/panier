@@ -2,7 +2,7 @@ mod common;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::routing::{get, post};
 use bytesize::ByteSize;
 use common::{build_proxy_with_hosts, proxy_url, spawn_panier_server};
@@ -204,6 +204,30 @@ async fn spawn_mock_origin() -> u16 {
                 (
                     StatusCode::OK,
                     header_str(&headers, header::AUTHORIZATION, "<none>"),
+                )
+            }),
+        )
+        .route(
+            "/redirect-307",
+            post(move || async move {
+                (
+                    StatusCode::TEMPORARY_REDIRECT,
+                    [(
+                        header::LOCATION,
+                        format!("http://allowed.example.test:{port}/echo"),
+                    )],
+                )
+            }),
+        )
+        .route(
+            "/redirect-non-utf8-location",
+            get(|| async {
+                (
+                    StatusCode::FOUND,
+                    [(
+                        header::LOCATION,
+                        HeaderValue::from_bytes(b"http://10.0.0.5/\xff").unwrap(),
+                    )],
                 )
             }),
         );
@@ -537,6 +561,36 @@ async fn test_proxy_filters_url_userinfo_according_to_authorization_header_polic
         .await
         .unwrap();
     assert_eq!(allowed.text().await.unwrap(), "Basic dXNlcjpzZWNyZXQ=");
+}
+
+#[tokio::test]
+async fn test_proxy_rejects_redirects_it_cannot_follow_with_502() {
+    let env = TestEnv::new(&[("default", Proxy::new())]).await;
+    // Keep the test client from following a relayed `Location` on its own.
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+
+    // `reqwest` cannot replay a streamed request body for `307` or resolve a non-UTF-8 `Location`.
+    for (request, message) in [
+        (
+            client
+                .post(env.origin_url("default", "/redirect-307"))
+                .body("payload"),
+            "Redirect response 307 cannot be followed",
+        ),
+        (
+            client.get(env.origin_url("default", "/redirect-non-utf8-location")),
+            "Redirect response 302 cannot be followed",
+        ),
+    ] {
+        let resp = request.send().await.unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_GATEWAY);
+        assert!(!resp.headers().contains_key(header::LOCATION));
+        let json: Value = serde_json::from_slice(&resp.bytes().await.unwrap()).unwrap();
+        assert_eq!(json["message"], message);
+    }
 }
 
 #[tokio::test(start_paused = true)]

@@ -1,0 +1,38 @@
+# Webhook delivery: POST event payloads to HTTPS endpoints that your users register.
+#
+# Try it:
+#
+#   panier --config samples/webhook_delivery.yml
+#
+#   # 200: httpbin.org echoes the request, so you can see which headers were forwarded
+#   curl "http://127.0.0.1:8080/proxy/webhook?req=https%3A%2F%2Fhttpbin.org%2Fpost" \
+#     -H "Content-Type: application/json" -H "Cookie: not-forwarded" -d '{"event":"ping"}'
+#
+#   # 403: an endpoint that points at an internal address
+#   curl "http://127.0.0.1:8080/proxy/webhook?req=https%3A%2F%2F169.254.169.254%2F" -d '{}'
+
+listen: "127.0.0.1:8080"
+
+proxies:
+  webhook:
+    allow_protocols: [https]
+    allow_ports: [443]
+    # Loopback, private, and link-local ranges: no URL may point at or resolve to them.
+    deny_hosts:
+      - "0.0.0.0/8"
+      - "10.0.0.0/8"
+      - "100.64.0.0/10"
+      - "127.0.0.0/8"
+      - "169.254.0.0/16"
+      - "172.16.0.0/12"
+      - "192.168.0.0/16"
+      - "::/128"
+      - "::1/128"
+      - "fc00::/7"
+      - "fe80::/10"
+    http_allow_methods: [post]
+    http_max_redirects: 0
+    http_request_size_limit: "1MB"
+    # Any other request header, such as Cookie or Authorization, is dropped.
+    http_request_pass_headers: ["Content-Type", "User-Agent", "X-Webhook-Signature"]
+    http_response_size_limit: "64KB"

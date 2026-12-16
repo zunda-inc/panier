@@ -2,12 +2,16 @@ use crate::config_file::{HttpResponseValidateContent, HttpResponseValidateConten
 use crate::json_depth_visitor::JsonDepthVisitor;
 use jiter::JsonErrorType;
 use jiter::serde::JiterDeserializer;
+use reqwest::StatusCode;
+use reqwest::header::{HeaderMap, LOCATION};
 use roxmltree::ParsingOptions;
 use serde::de::DeserializeSeed;
 use thiserror::Error;
 
 #[derive(Error, Debug, PartialEq)]
 pub enum AfterRequestInspectionErrors {
+    #[error("Redirect response {code} cannot be followed")]
+    UnfollowedRedirect { code: u16 },
     #[error("Response code {code} is not allowed")]
     NotAllowedResponseCode { code: u16 },
     #[error("Response body size {estimated_size_bytes} exceeds limit {max_size_bytes}")]
@@ -25,6 +29,20 @@ pub enum AfterRequestInspectionErrors {
     MaxNestDepthExceeded { max_nest_depth: usize },
     #[error("Response content node count exceeds maximum allowed nodes {max_nodes}")]
     MaxNodesExceeded { max_nodes: u32 },
+}
+
+/// Any `3xx` with `Location` may be auto-followed by the caller's client (RFC 9110 §15.4).
+pub fn check_is_not_unfollowed_redirect(
+    status_code: StatusCode,
+    headers: &HeaderMap,
+) -> Result<(), AfterRequestInspectionErrors> {
+    if status_code.is_redirection() && headers.contains_key(LOCATION) {
+        return Err(AfterRequestInspectionErrors::UnfollowedRedirect {
+            code: status_code.as_u16(),
+        });
+    }
+
+    Ok(())
 }
 
 pub fn check_is_allowed_response_code(
@@ -72,11 +90,13 @@ pub fn check_is_allowed_estimated_response_body_size(
 
 pub fn inspect_after_request(
     proxy: &Proxy,
-    response_code: u16,
+    status_code: StatusCode,
+    headers: &HeaderMap,
     estimated_body_size_bytes: u64,
 ) -> Vec<Result<(), AfterRequestInspectionErrors>> {
     vec![
-        check_is_allowed_response_code(proxy, response_code),
+        check_is_not_unfollowed_redirect(status_code, headers),
+        check_is_allowed_response_code(proxy, status_code.as_u16()),
         check_is_allowed_estimated_response_body_size(proxy, estimated_body_size_bytes),
     ]
 }
