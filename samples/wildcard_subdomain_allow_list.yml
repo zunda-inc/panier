@@ -1,11 +1,5 @@
 # Wildcard subdomain allow-list: reach one domain and its subdomains, and nothing else.
 #
-# Use this when the exact hostnames are not known in advance, for example when each of your
-# customers has a subdomain on a service you integrate with. panier matches a wildcard against the
-# hostname only, because "*.example.com" cannot be resolved to a fixed set of addresses. The
-# private-network deny-list is therefore what stops a subdomain that resolves to an internal
-# address.
-#
 # Try it:
 #
 #   panier --config samples/wildcard_subdomain_allow_list.yml
@@ -26,7 +20,7 @@ proxies:
     allow_ports: [443]
     # "*.example.com" does not match the bare "example.com", so list it as well if you need it.
     allow_hosts: ["example.com", "*.example.com"]
-    # Loopback, private, and link-local ranges. deny_hosts takes precedence over allow_hosts.
+    # Wildcards match names only; these ranges block subdomains that resolve internally.
     deny_hosts:
       - "0.0.0.0/8"
       - "10.0.0.0/8"

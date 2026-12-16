@@ -1,13 +1,5 @@
 # Partner JSON API: call a fixed set of API hosts and accept nothing but JSON from them.
 #
-# You choose the destinations here, not your users, so they go in allow_hosts. panier resolves each
-# exact hostname at the start of a request and connects only to those addresses; any other host,
-# IP literal, or redirect target is refused. Only 200 responses that parse as JSON are returned,
-# so every upstream body your code receives through this profile has already been validated.
-#
-# data.iana.org, IANA's public registry data, stands in for your partner's API host. Replace it
-# with the hosts you call. Every exact hostname listed here must resolve, or requests fail with 502.
-#
 # Try it:
 #
 #   panier --config samples/partner_json_api.yml
@@ -30,6 +22,7 @@ proxies:
   partner_api:
     allow_protocols: [https]
     allow_ports: [443]
+    # Stand-in for your API hosts. Each exact hostname must resolve, or requests fail with 502.
     allow_hosts: ["data.iana.org"]
     http_allow_methods: [get]
     # Authorization is safe to forward here because it can only reach the hosts listed above.

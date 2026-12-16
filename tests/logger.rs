@@ -129,8 +129,7 @@ async fn test_restrictive_log_levels_keep_per_request_span_attributes(
         .with_ansi(false)
         .with_writer(move || MutexGuardWriter(writer_buf.clone()))
         .finish();
-    // Thread-local, so it cannot clash with the global default of the test above. The
-    // current-thread runtime polls the spawned panier server on this same thread.
+    // Thread-local to avoid the global default above; the server task runs on this same thread.
     let _guard = tracing::subscriber::set_default(subscriber);
 
     let proxy = build_proxy_with_hosts(None, Some(vec!["10.0.0.0/8"]));

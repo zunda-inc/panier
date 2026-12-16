@@ -1,12 +1,5 @@
 # Multiple profiles on one panier instance, sharing one private-network deny-list.
 #
-# Each profile is served at /proxy/<name> and applies only its own rules. The deny-list is written
-# once with a YAML anchor (&private_networks) and reused through aliases (*private_networks), so
-# the profiles cannot drift apart. The anchor has to sit on a value inside a profile, because
-# panier rejects unknown top-level keys and YAML merge keys (<<).
-#
-# Logs are written as JSON, one object per line, for a log collector.
-#
 # Try it:
 #
 #   panier --config samples/multiple_profiles_shared_deny_list.yml

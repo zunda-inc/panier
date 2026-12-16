@@ -1,9 +1,5 @@
 # Link preview: fetch pages that users paste into your app, to read titles and Open Graph tags.
 #
-# Any URL can show up here, so this profile only sends plain GET requests to public hosts, follows
-# a few redirects while re-checking every hop, forwards no cookies or credentials, and stops
-# reading oversized pages.
-#
 # Try it:
 #
 #   panier --config samples/link_preview.yml
@@ -22,8 +18,7 @@ proxies:
   link_preview:
     allow_protocols: [http, https]
     allow_ports: [80, 443]
-    # Loopback, private, and link-local ranges, matched against the URL host and the addresses it
-    # resolves to.
+    # Loopback, private, and link-local ranges: no URL may point at or resolve to them.
     deny_hosts:
       - "0.0.0.0/8"
       - "10.0.0.0/8"
@@ -39,8 +34,7 @@ proxies:
     http_allow_methods: [get]
     # Shortened links and http-to-https upgrades redirect. Every hop must pass the rules above.
     http_max_redirects: 5
-    # Accept-Encoding is left out on purpose: pages then arrive uncompressed, so
-    # http_response_size_limit bounds what your HTML parser reads.
+    # No Accept-Encoding: pages arrive uncompressed, so the size limit caps their real size.
     http_request_pass_headers: ["Accept", "Accept-Language", "User-Agent"]
     http_response_allow_status_codes: [200]
     http_response_size_limit: "2MB"

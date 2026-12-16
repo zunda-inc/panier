@@ -31,10 +31,7 @@ pub enum AfterRequestInspectionErrors {
     MaxNodesExceeded { max_nodes: u32 },
 }
 
-/// RFC 9110 §15.4 lets a user agent redirect automatically to `Location` on any `3xx` response,
-/// even when it does not understand the specific status code. A `3xx` that `reqwest` hands back
-/// with `Location` still set is one it did not follow, and relaying it would let the caller follow
-/// `Location` outside panier.
+/// Any `3xx` with `Location` may be auto-followed by the caller's client (RFC 9110 §15.4).
 pub fn check_is_not_unfollowed_redirect(
     status_code: StatusCode,
     headers: &HeaderMap,

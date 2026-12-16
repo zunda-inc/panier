@@ -1,10 +1,5 @@
 # RSS/Atom feed reader: poll the feed URLs that users subscribe to.
 #
-# Feed URLs are user input and their bodies go straight into an XML parser. This profile only
-# reaches public hosts, and returns a feed only after parsing it as XML: no DOCTYPE (so no XXE or
-# entity expansion) and a bounded number of nodes. Conditional requests pass through, so an
-# unchanged feed comes back as a bodyless 304.
-#
 # Try it:
 #
 #   panier --config samples/rss_feed_reader.yml
@@ -23,8 +18,7 @@ proxies:
   feed:
     allow_protocols: [http, https]
     allow_ports: [80, 443]
-    # Loopback, private, and link-local ranges, matched against the URL host and the addresses it
-    # resolves to.
+    # Loopback, private, and link-local ranges: no URL may point at or resolve to them.
     deny_hosts:
       - "0.0.0.0/8"
       - "10.0.0.0/8"
