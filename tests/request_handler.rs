@@ -3,6 +3,7 @@ mod common;
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use bytesize::ByteSize;
 use common::{build_proxy_with_hosts, proxy_url, spawn_panier_server};
@@ -64,6 +65,22 @@ impl TestEnv {
             .await
             .unwrap()
     }
+}
+
+/// A zstd body that decompresses to more than 10 MiB.
+async fn zstd_bomb(status: StatusCode) -> impl IntoResponse {
+    let mut payload = vec![
+        40, 181, 47, 253, 4, 104, 84, 0, 0, 16, 91, 32, 1, 0, 251, 255, 57, 192, 2,
+    ];
+    for _ in 0..87 {
+        payload.extend_from_slice(&[2, 0, 16, 32]);
+    }
+    payload.extend_from_slice(&[17, 0, 0, 32, 93, 82, 130, 169, 49]);
+    (
+        status,
+        [(header::CONTENT_ENCODING, "zstd")],
+        Bytes::from(payload),
+    )
 }
 
 async fn spawn_mock_origin() -> u16 {
@@ -157,22 +174,10 @@ async fn spawn_mock_origin() -> u16 {
                 )
             }),
         )
+        .route("/zstd-bomb", get(|| zstd_bomb(StatusCode::OK)))
         .route(
-            "/zstd-bomb",
-            get(|| async {
-                let mut payload = vec![
-                    40, 181, 47, 253, 4, 104, 84, 0, 0, 16, 91, 32, 1, 0, 251, 255, 57, 192, 2,
-                ];
-                for _ in 0..87 {
-                    payload.extend_from_slice(&[2, 0, 16, 32]);
-                }
-                payload.extend_from_slice(&[17, 0, 0, 32, 93, 82, 130, 169, 49]);
-                (
-                    StatusCode::OK,
-                    [(header::CONTENT_ENCODING, "zstd")],
-                    Bytes::from(payload),
-                )
-            }),
+            "/zstd-bomb-error",
+            get(|| zstd_bomb(StatusCode::INTERNAL_SERVER_ERROR)),
         )
         .route(
             "/redirect-denied-ip",
@@ -519,6 +524,11 @@ async fn test_proxy_enforces_response_status_size_and_content_validation() {
             StatusCode::BAD_GATEWAY
         );
     }
+
+    // A non-2xx decompression bomb is cut at the 10 MiB cap
+    let bomb_error = env.get("unbounded-json", "/zstd-bomb-error").await;
+    assert_eq!(bomb_error.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(bomb_error.bytes().await.is_err());
 
     // Streaming proxy aborts mid-stream when chunked response exceeds limit
     let chunked_outcome = match env

@@ -36,8 +36,7 @@ use url::Url;
 use uuid::Uuid;
 use validify::Validate;
 
-/// Default maximum buffered decompressed response size (10 MiB) when `http_response_validate_content`
-/// is enabled without an explicit `http_response_size_limit`, preventing decompression bomb OOMs.
+/// Default cap (10 MiB) on decompressed responses when no `http_response_size_limit` is set.
 const DEFAULT_VALIDATE_CONTENT_MAX_SIZE_BYTES: u64 = 10 * 1024 * 1024;
 
 #[derive(Debug, Validate, Deserialize)]
@@ -175,6 +174,8 @@ async fn handle_proxy_request(
     // start request
     let should_decompress = proxy.http_response_validate_content.is_some();
     let client = reqwest::Client::builder()
+        // A system proxy would resolve hostnames itself and bypass the IP checks.
+        .no_proxy()
         .dns_resolver(PanierReqwestDnsResolver::new(
             host_policy.clone(),
             state.resolver,
@@ -307,9 +308,14 @@ async fn handle_proxy_request(
         response_headers.remove(header::CONTENT_LENGTH);
         Body::from(collected_bytes)
     } else {
-        match proxy.http_response_size_limit {
-            Some(limit) => {
-                let max_bytes = usize::try_from(limit.as_u64()).unwrap_or(usize::MAX);
+        // Validated profiles decompress every response, so non-`2xx` bodies get the cap too.
+        let max_size_bytes = proxy
+            .http_response_size_limit
+            .map(|limit| limit.as_u64())
+            .or(should_decompress.then_some(DEFAULT_VALIDATE_CONTENT_MAX_SIZE_BYTES));
+        match max_size_bytes {
+            Some(max_size_bytes) => {
+                let max_bytes = usize::try_from(max_size_bytes).unwrap_or(usize::MAX);
                 Body::new(Limited::new(upstream_body, max_bytes))
             }
             None => Body::new(upstream_body),
