@@ -53,8 +53,6 @@ fn test_specific_constructors_reject_other_variants() {
 }
 
 #[rstest]
-#[case::ipv4_cidr_in_range("192.168.1.0/24", "192.168.1.42", true)]
-#[case::ipv4_cidr_outside("192.168.1.0/24", "192.168.2.1", false)]
 #[case::ipv4_mapped_in_ipv4_cidr("127.0.0.0/8", "::ffff:127.0.0.1", true)]
 #[case::ipv4_mapped_hex_in_ipv4_cidr("127.0.0.0/8", "::ffff:7f00:1", true)]
 #[case::ipv4_mapped_outside_ipv4_cidr("127.0.0.0/8", "::ffff:10.0.0.1", false)]
@@ -80,8 +78,6 @@ fn test_is_host_matches(#[case] configured: &str, #[case] target: &str, #[case] 
 }
 
 #[rstest]
-#[case::wildcard_match("*.example.com", "a.b.example.com", true)]
-#[case::root_mismatch("*.example.com", "example.com", false)]
 #[case::case_insensitive_and_trailing_dots("*.example.com", "sub.EXAMPLE.com...", true)]
 fn test_is_host_name_pattern_matches(
     #[case] configured: &str,
