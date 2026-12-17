@@ -22,6 +22,20 @@ Install panier from [crates.io](https://crates.io/crates/panier) with
 cargo install --locked panier
 ```
 
+To try panier without installing Rust, use a prebuilt binary or the Docker image:
+
+- Prebuilt binaries for Linux (glibc), macOS, and Windows, on x86_64 and ARM64, are attached to the
+  [latest release](https://github.com/zunda-inc/panier/releases/latest). They are plain
+  executables, so run `chmod +x` on the downloaded file on Linux and macOS.
+- A Docker image for `linux/amd64` and `linux/arm64` is published as `ghcr.io/zunda-inc/panier`.
+  Mount the `panier.yml` described below, and pass `--listen 0.0.0.0:8080`: a `listen` address
+  such as `127.0.0.1:8080` in the file is not reachable through the published port.
+
+  ```sh
+  docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/panier.yml:/panier.yml:ro" \
+    ghcr.io/zunda-inc/panier --config /panier.yml --listen 0.0.0.0:8080
+  ```
+
 ## Usage
 
 Write your proxy profiles into `panier.yml`:
@@ -82,6 +96,9 @@ $ curl --get "http://127.0.0.1:8080/proxy/partner_api" \
 > Always URL-encode the `req` value (for example with `curl --data-urlencode`). Unencoded `&`
 > characters in the target URL are parsed as extra query parameters on `/proxy/<profile>` and
 > rejected with `400 Bad Request`.
+
+The [`samples`](samples) directory has ready-to-run configurations for common use cases, such as
+webhook delivery, link previews, and RSS feed readers. Each file starts with requests you can try.
 
 ```text
 panier [OPTIONS]
@@ -253,6 +270,10 @@ cargo fmt --check
 ```
 
 `cargo test` works as well if you do not have [cargo-nextest](https://nexte.st/).
+
+Before opening an issue or a pull request, read
+[docs/design_tradeoffs.md](docs/design_tradeoffs.md). It lists the behaviors that are intentional
+design decisions rather than bugs.
 
 ## Security
 

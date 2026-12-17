@@ -4,6 +4,7 @@ Thank you for your interest in panier. We welcome all kinds of contributions, in
 
 ## Before you start
 
+- Before opening an issue or a pull request, always read [docs/design_tradeoffs.md](docs/design_tradeoffs.md). It lists behaviors that are intentional design decisions, specification boundaries, or non-issues. Please do not report them as bugs or change them unless the requirements behind them have changed.
 - For large changes or new features, please open an issue to discuss them before creating a pull request. This helps avoid spending time on work that doesn't fit the project's direction.
 - For typo fixes or small bug fixes, you can open a pull request directly without creating an issue.
 - This project is maintained by ZUNDA Inc. Reviews and replies may take some time, and we can't guarantee that every pull request will be merged.

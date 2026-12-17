@@ -1,0 +1,75 @@
+# OAuth Client ID Metadata Document (CIMD): fetch the metadata JSON that a client_id URL points to,
+# following draft-ietf-oauth-client-id-metadata-document-03.
+#
+# Try it:
+#
+#   panier --config samples/oauth_client_id_metadata_document.yml
+#
+#   # 200: a client metadata document
+#   curl --get "http://127.0.0.1:8080/proxy/cimd" -H "Accept: application/json" \
+#     --data-urlencode "req=https://vscode.dev/oauth/client-metadata.json"
+#
+#   # 502: redirects are not followed
+#   curl --get "http://127.0.0.1:8080/proxy/cimd" -H "Accept: application/json" \
+#     --data-urlencode "req=https://httpbin.org/redirect/1"
+#
+#   # 403: a client_id URL that resolves to a loopback address
+#   curl --get "http://127.0.0.1:8080/proxy/cimd" -H "Accept: application/json" \
+#     --data-urlencode "req=https://localhost/client.json"
+
+listen: "127.0.0.1:8080"
+
+proxies:
+  cimd:
+    # A client_id URL must use https. The draft allows any port; this profile accepts only 443.
+    allow_protocols: [https]
+    allow_ports: [443]
+    # Special-use ranges in the IANA registries (RFC 6890): no URL may point at or resolve to them.
+    deny_hosts:
+      - "0.0.0.0/8"
+      - "10.0.0.0/8"
+      - "100.64.0.0/10"
+      - "127.0.0.0/8"
+      - "169.254.0.0/16"
+      - "172.16.0.0/12"
+      - "192.0.0.0/24"
+      - "192.0.2.0/24"
+      - "192.31.196.0/24"
+      - "192.52.193.0/24"
+      - "192.88.99.0/24"
+      - "192.168.0.0/16"
+      - "192.175.48.0/24"
+      - "198.18.0.0/15"
+      - "198.51.100.0/24"
+      - "203.0.113.0/24"
+      - "240.0.0.0/4"
+      - "::/128"
+      - "::1/128"
+      - "::ffff:0:0/96"
+      - "64:ff9b::/96"
+      - "64:ff9b:1::/48"
+      - "100::/64"
+      - "100:0:0:1::/64"
+      - "2001::/23"
+      - "2001:db8::/32"
+      - "2002::/16"
+      - "2620:4f:8000::/48"
+      - "3fff::/20"
+      - "5f00::/16"
+      - "fc00::/7"
+      - "fe80::/10"
+    http_allow_methods: [get]
+    # The draft forbids following redirects.
+    http_max_redirects: 0
+    # The draft asks for "Accept: application/json" and for no cookies or other needless headers.
+    http_request_pass_headers: ["Accept", "User-Agent"]
+    # The draft treats every status other than 200 as an error.
+    http_response_allow_status_codes: [200]
+    # The draft recommends reading at most 5 kilobytes.
+    http_response_size_limit: "5KB"
+    # Registered client metadata nests at most 5 levels (jwks.keys[].x5c); 8 leaves headroom.
+    http_response_validate_content:
+      content_type: json
+      max_nest_depth: 8
+    # Cache-Control and Age tell the caller how long it may cache the document.
+    http_response_pass_headers: ["Content-Type", "Cache-Control", "Age"]
