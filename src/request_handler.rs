@@ -18,7 +18,6 @@ use crate::inspection_http_errors::{
 use crate::reqwest_dns_resolver::PanierReqwestDnsResolver;
 use crate::reqwest_redirect_policy::build_reqwest_redirect_policy;
 use crate::resolved_host_policy::ResolvedHostPolicy;
-use crate::server::AppState;
 use anyhow::Chain;
 use axum::body::{Body, HttpBody};
 use axum::extract::rejection::QueryRejection;
@@ -36,6 +35,7 @@ use tracing::Instrument;
 use url::Url;
 use uuid::Uuid;
 use validify::Validate;
+use crate::appstate::AppState;
 
 /// Default cap (10 MiB) on decompressed responses when no `http_response_size_limit` is set.
 const DEFAULT_VALIDATE_CONTENT_MAX_SIZE_BYTES: u64 = 10 * 1024 * 1024;

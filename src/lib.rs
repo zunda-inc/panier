@@ -18,3 +18,4 @@ pub mod reqwest_dns_resolver;
 pub mod reqwest_redirect_policy;
 pub mod resolved_host_policy;
 pub mod server;
+pub mod appstate;

@@ -11,12 +11,13 @@ use hickory_resolver::proto::serialize::binary::{BinDecodable, BinEncodable};
 use hickory_resolver::{Hosts, Resolver};
 use panier::config_file::{PanierConfig, Proxy};
 use panier::config_host::ConfigHost;
-use panier::server::{AppState, build_client_ip_config, build_router};
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use tokio::net::{TcpListener, UdpSocket};
 use url::Url;
+use panier::appstate::{build_client_ip_config, AppState};
+use panier::server::build_router;
 
 pub type MockDnsZone = Arc<Mutex<HashMap<&'static str, (Ipv4Addr, usize)>>>;
 
