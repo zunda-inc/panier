@@ -5,7 +5,9 @@ use tracing::level_filters::LevelFilter;
 #[derive(Parser, Debug)]
 #[command(
     about = "Simple secure web proxy server.",
-    long_about= None
+    long_about= None,
+    version,
+    about
 )]
 pub struct PanierCommands {
     /// Path of the configuration file
