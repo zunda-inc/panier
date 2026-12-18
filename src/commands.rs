@@ -28,7 +28,14 @@ pub struct PanierCommands {
     )]
     pub log_level: Option<LevelFilter>,
 
-    #[arg(short, long, env = "PANIER_JSON_LOG")]
+    // A bare `--json-log` means `true`.
+    #[arg(
+        short,
+        long,
+        env = "PANIER_JSON_LOG",
+        num_args = 0..=1,
+        default_missing_value = "true"
+    )]
     pub json_log: Option<bool>,
 
     /// Validate the configuration file only and exit

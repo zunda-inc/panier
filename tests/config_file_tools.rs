@@ -1,7 +1,9 @@
+use clap::Parser;
 use panier::commands::PanierCommands;
 use panier::config_file::{PanierConfig, Proxy};
 use panier::config_file_tools::{merge_config, parse_config_file};
 use panier::listen_address::{ListenAddress, ListenAddressError};
+use rstest::rstest;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use tempfile::NamedTempFile;
@@ -71,6 +73,14 @@ fn test_merge_config_priority_and_invalid_listen() {
             listen_address: "localhost:8080".to_string(),
         }
     );
+}
+
+#[rstest]
+#[case::bare_flag(&["panier", "--json-log"], Some(true))]
+#[case::explicit_value(&["panier", "--json-log", "false"], Some(false))]
+fn test_cli_json_log_value_is_optional(#[case] args: &[&str], #[case] expected: Option<bool>) {
+    let command = PanierCommands::try_parse_from(args).unwrap();
+    assert_eq!(command.json_log, expected);
 }
 
 #[test]

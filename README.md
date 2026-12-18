@@ -109,8 +109,8 @@ panier [OPTIONS]
   default: `0.0.0.0:8080`)
 - `--log-level <LOG_LEVEL>`: `off`, `error`, `warn`, `info` (default), `debug` or `trace` (env:
   `PANIER_LOG_LEVEL`)
-- `-j`, `--json-log <JSON_LOG>`: `true` or `false`, writes logs as JSON (env: `PANIER_JSON_LOG`,
-  default: `false`)
+- `-j`, `--json-log [<JSON_LOG>]`: writes logs as JSON. A bare `--json-log` means `true`; `true` or
+  `false` can also be given (env: `PANIER_JSON_LOG`, default: `false`)
 - `--check-config`: validates the config file and exits without starting the server
 
 Command-line options take precedence over environment variables, which in turn override the
