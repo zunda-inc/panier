@@ -11,9 +11,9 @@ use hickory_resolver::proto::serialize::binary::{BinDecodable, BinEncodable};
 use hickory_resolver::{Hosts, Resolver};
 use panier::config_file::{PanierConfig, Proxy};
 use panier::config_host::ConfigHost;
-use panier::server::{AppState, build_router};
+use panier::server::{AppState, build_client_ip_config, build_router};
 use std::collections::HashMap;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use tokio::net::{TcpListener, UdpSocket};
 use url::Url;
@@ -116,19 +116,27 @@ pub async fn spawn_mock_dns_server(zone: MockDnsZone) -> Arc<Resolver<TokioRunti
 }
 
 pub async fn spawn_panier_server(proxies: HashMap<String, Proxy>, hosts_conf: &str) -> u16 {
+    let config = PanierConfig {
+        proxies,
+        ..PanierConfig::default()
+    };
+
+    spawn_panier_server_with_config(config, hosts_conf).await
+}
+
+pub async fn spawn_panier_server_with_config(config: PanierConfig, hosts_conf: &str) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
 
     let app = build_router(AppState {
-        config: Arc::new(PanierConfig {
-            proxies,
-            ..PanierConfig::default()
-        }),
+        client_ip_config: Arc::new(build_client_ip_config(&config).unwrap()),
+        config: Arc::new(config),
         resolver: build_offline_resolver(hosts_conf),
     });
 
     tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
+        let service = app.into_make_service_with_connect_info::<SocketAddr>();
+        axum::serve(listener, service).await.unwrap();
     });
 
     port

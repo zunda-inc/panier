@@ -26,6 +26,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, debug_handler};
+use axum_client_addr::ClientIp;
 use axum_valid::{Validated, ValidifyRejection};
 use http_body_util::{BodyDataStream, BodyExt, LengthLimitError, Limited};
 use serde::Deserialize;
@@ -50,6 +51,7 @@ pub struct ProxyRequestQuery {
 #[debug_handler]
 pub async fn on_proxy_request(
     State(state): State<AppState>,
+    client_ip: ClientIp,
     method: Method,
     Path(proxy_name): Path<String>,
     query_params: Result<Validated<Query<ProxyRequestQuery>>, ValidifyRejection<QueryRejection>>,
@@ -65,6 +67,7 @@ pub async fn on_proxy_request(
     let span = tracing::error_span!(
         "proxy_request",
         req_id = %request_id,
+        %client_ip,
         %method,
         proxy = %proxy_name,
         proxy_url,

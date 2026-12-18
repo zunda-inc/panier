@@ -3,7 +3,10 @@ mod common;
 use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::get;
-use common::{build_proxy_with_hosts, proxy_url, spawn_panier_server};
+use common::{
+    build_proxy_with_hosts, proxy_url, spawn_panier_server, spawn_panier_server_with_config,
+};
+use panier::config_file::PanierConfig;
 use rstest::rstest;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -151,4 +154,43 @@ async fn test_restrictive_log_levels_keep_per_request_span_attributes(
     assert_eq!(panier_lines.len(), 1, "unexpected logs:\n{logs}");
     assert!(panier_lines[0].contains("proxy=api"));
     assert!(panier_lines[0].contains(denied_target));
+}
+
+#[rstest]
+#[case::trusted_peer(&["127.0.0.1"], "client_ip=203.0.113.10")]
+#[case::untrusted_peer(&[], "client_ip=127.0.0.1")]
+#[tokio::test]
+async fn test_client_ip_reads_x_forwarded_for_only_from_trusted_proxies(
+    #[case] trusted_proxies: &[&str],
+    #[case] expected_field: &str,
+) {
+    let buffer = SharedLogBuffer::default();
+    let writer_buf = buffer.0.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || MutexGuardWriter(writer_buf.clone()))
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let proxy = build_proxy_with_hosts(None, Some(vec!["10.0.0.0/8"]));
+    let config = PanierConfig {
+        proxies: HashMap::from([("api".to_string(), proxy)]),
+        trusted_proxies: trusted_proxies
+            .iter()
+            .map(|cidr| cidr.parse().unwrap())
+            .collect(),
+        ..PanierConfig::default()
+    };
+    let panier_port = spawn_panier_server_with_config(config, HOSTS_CONF).await;
+
+    let resp = reqwest::Client::new()
+        .get(proxy_url(panier_port, "api", "http://10.0.0.5/"))
+        .header("X-Forwarded-For", "203.0.113.10")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    let logs = buffer.contents();
+    assert!(logs.contains(expected_field), "unexpected logs:\n{logs}");
 }

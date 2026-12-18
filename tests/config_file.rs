@@ -15,6 +15,7 @@ fn test_deserialize_minimal_config_uses_defaults() {
     assert_eq!(config.listen, ListenAddress::new("0.0.0.0:8080").unwrap());
     assert_eq!(config.log_level, LevelFilter::INFO);
     assert!(!config.json_log);
+    assert!(config.trusted_proxies.is_empty());
     assert_eq!(config.proxies.get("minimal"), Some(&Proxy::default()));
 }
 
@@ -24,6 +25,7 @@ fn test_deserialize_full_panier_config() {
 listen: "127.0.0.1:3128"
 log_level: debug
 json_log: true
+trusted_proxies: ["10.0.0.0/8", "192.0.2.1", "fd00::/8"]
 proxies:
   api_gateway:
     allow_protocols: [https]
@@ -58,6 +60,11 @@ proxies:
         listen: ListenAddress::new("127.0.0.1:3128").unwrap(),
         log_level: LevelFilter::DEBUG,
         json_log: true,
+        trusted_proxies: vec![
+            "10.0.0.0/8".parse().unwrap(),
+            "192.0.2.1/32".parse().unwrap(),
+            "fd00::/8".parse().unwrap(),
+        ],
         proxies: HashMap::from([
             (
                 "api_gateway".to_string(),

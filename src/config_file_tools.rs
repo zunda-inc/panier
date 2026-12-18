@@ -20,6 +20,7 @@ pub fn merge_config(
     Ok(PanierConfig {
         // It does not have path to set from command or environment variable
         proxies: config.proxies.clone(),
+        trusted_proxies: config.trusted_proxies.clone(),
         // Command line args or env variables should take priority
         listen: match &command.listen {
             Some(s) => ListenAddress::new(s)?,

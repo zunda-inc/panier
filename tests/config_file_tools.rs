@@ -44,6 +44,7 @@ fn test_merge_config_priority_and_invalid_listen() {
         listen: ListenAddress::new("192.168.1.10:8000").unwrap(),
         log_level: LevelFilter::WARN,
         json_log: true,
+        trusted_proxies: vec!["10.0.0.0/8".parse().unwrap()],
     };
 
     let preserved = merge_config(&make_command(None, None, None), &file_config).unwrap();
