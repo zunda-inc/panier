@@ -106,6 +106,7 @@ async fn test_concurrent_request_logs_carry_isolated_per_request_span_attributes
     assert_eq!(denied_lines.len(), 2, "unexpected logs:\n{logs}");
     assert!(denied_lines[0].contains("Request started"));
     assert!(denied_lines[1].contains("WARN"));
+    assert!(denied_lines[1].contains("Request rejected error="));
     let denied_req_id = extract_req_id(denied_lines[0]);
     assert_eq!(denied_req_id, extract_req_id(denied_lines[1]));
 

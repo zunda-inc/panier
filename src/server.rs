@@ -34,7 +34,7 @@ pub async fn start_server(config: &PanierConfig) -> Result<(), Box<dyn std::erro
     });
 
     let listener = tokio::net::TcpListener::bind(config.listen.to_str()).await?;
-    tracing::info!("Listening on {}", config.listen.to_str());
+    tracing::info!(listen = %config.listen.to_str(), "Listening");
 
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
@@ -83,7 +83,7 @@ async fn health() -> (StatusCode, Json<HealthResponse>) {
 async fn any_not_found(request: Request) -> (StatusCode, Json<PanierHttpJsonError>) {
     let request_id = Uuid::now_v7();
     let span = tracing::error_span!("any_not_found_handler", req_id = %request_id);
-    tracing::warn!(parent: &span, "Requested path `{request_url}` not found.", request_url = request.uri());
+    tracing::warn!(parent: &span, request_url = %request.uri(), "Requested path not found.");
 
     (
         StatusCode::NOT_FOUND,

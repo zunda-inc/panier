@@ -102,7 +102,9 @@ fn test_cli_starts_listening_after_applying_configured_logger() {
     let started = BufReader::new(child.stderr.take().unwrap())
         .lines()
         .map_while(Result::ok)
-        .any(|line| line.contains(r#""message":"Listening on 127.0.0.1:0""#));
+        .any(|line| {
+            line.contains(r#""message":"Listening""#) && line.contains(r#""listen":"127.0.0.1:0""#)
+        });
     child.kill().unwrap();
     child.wait().unwrap();
     assert!(started);
