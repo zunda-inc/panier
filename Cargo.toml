@@ -12,9 +12,9 @@ categories = ["security"]
 [dependencies]
 tokio = { version = "1.54.2", features = ["full"] }
 yaml_serde = "0.10.7"
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_with = "3.25.0"
-tracing = "0.1.44"
+tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["json"] }
 uuid = { version = "1.29.3", features = ["v7"] }
 url = { version = "2.5.9", features = ["serde"] }
@@ -29,7 +29,7 @@ reqwest = { version = "0.13.5", features = ["stream", "gzip", "brotli", "zstd", 
 axum-valid = { version = "0.25.0", default-features = false, features = ["basic", "validify", "into_json"] }
 validify = "2.0.0"
 enum-display = "0.2.1"
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 serde_stacker = "0.1.14"
 jiter = { version = "0.21.0", default-features = false, features = ["serde", "num-bigint"] }
 roxmltree = "0.21.3"
@@ -42,4 +42,4 @@ axum-client-addr = "0.2.0"
 [dev-dependencies]
 rstest = "=0.29.1"
 tempfile = "=3.27.0"
-tokio = { version = "1.54.1", features = ["test-util"] }
+tokio = { version = "=1.54.2", features = ["test-util"] }
