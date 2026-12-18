@@ -23,11 +23,15 @@ impl ClientIpConfigSource for AppState {
 pub fn build_client_ip_config(
     config: &PanierConfig,
 ) -> Result<ClientIpConfig, ClientIpConfigBuildError> {
-    let cidrs = config.trusted_proxies.iter().copied();
+    let cidrs = config.trusted_proxies.clone();
+    let proxies = cidrs
+        .iter()
+        .map(|cidr| TrustedProxyRule::new(cidr.clone()))
+        .collect::<Vec<_>>();
 
     ClientIpConfig::builder()
         .trusted_proxies()
-        .proxies(cidrs.map(TrustedProxyRule::new))
+        .proxies(proxies)
         .build()
 }
 
