@@ -88,6 +88,9 @@ fn test_validate_response_content_none_skips_validation() {
 #[case::depth_zero_rejects_object(Some(0), r#"{"a": 1}"#, Err(AfterRequestInspectionErrors::MaxNestDepthExceeded { max_nest_depth: 0 }))]
 #[case::nested_at_exact_limit(Some(2), r#"{"a": [1, 2]}"#, Ok(()))]
 #[case::nested_exceeding_limit(Some(1), r#"{"a": [1, 2]}"#, Err(AfterRequestInspectionErrors::MaxNestDepthExceeded { max_nest_depth: 1 }))]
+#[case::integer_beyond_i64(None, "18446744073709551615", Ok(()))]
+#[case::integer_beyond_i128(None, "340282366920938463463374607431768211455", Ok(()))]
+#[case::integer_beyond_u128(None, "340282366920938463463374607431768211456", Ok(()))]
 #[case::invalid_malformed_json(
     None,
     r#"{"a": invalid}"#,

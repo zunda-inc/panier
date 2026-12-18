@@ -212,8 +212,8 @@ proxies:
       max_nodes: 5000
 ```
 
-- `json` checks that the body is valid JSON with integers fitting in 128 bits and nesting no deeper
-  than `max_nest_depth` (default: `200`).
+- `json` checks that the body is valid JSON with no number beyond the `f64` range (about
+  `1.8e308`) and nesting no deeper than `max_nest_depth` (default: `200`).
 - `xml` checks that the body is valid UTF-8 XML without a `<!DOCTYPE ...>` declaration (preventing
   XXE and entity-expansion attacks) and with no more than `max_nodes` nodes (counting the document
   root as one node).
