@@ -1,4 +1,5 @@
 pub mod after_request_inspection;
+pub mod appstate;
 pub mod before_request_inspection;
 pub mod commands;
 pub mod config_file;

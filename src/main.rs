@@ -15,8 +15,7 @@ async fn main() -> ExitCode {
     let file_config = match parse_config_file(&command.config).await {
         Ok(o) => o,
         Err(e) => {
-            error!("Failed to parse config file from {}", command.config);
-            error!("{}", e);
+            error!(config = %command.config, error = %e, "Failed to parse config file.");
             return ExitCode::FAILURE;
         }
     };
@@ -24,8 +23,7 @@ async fn main() -> ExitCode {
     let config = match merge_config(&command, &file_config) {
         Ok(o) => o,
         Err(e) => {
-            error!("Failed to merge configuration from command line and config file.");
-            error!("{}", e);
+            error!(error = %e, "Failed to merge configuration from command line and config file.");
             return ExitCode::FAILURE;
         }
     };
@@ -42,8 +40,7 @@ async fn main() -> ExitCode {
     match start_server(&config).await {
         Ok(_) => {}
         Err(e) => {
-            error!("Failed to start server.");
-            error!("{}", e);
+            error!(error = %e, "Failed to start server.");
             return ExitCode::FAILURE;
         }
     };

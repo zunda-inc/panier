@@ -1,5 +1,6 @@
 use crate::config_host::ConfigHost;
 use crate::listen_address::ListenAddress;
+use axum_client_addr::IpCidr;
 use bytesize::ByteSize;
 use enum_display::EnumDisplay;
 use serde::Deserialize;
@@ -21,6 +22,9 @@ pub struct PanierConfig {
     pub log_level: LevelFilter,
     /// Output log as JSON.
     pub json_log: bool,
+    /// Proxies in front of panier whose forwarding headers decide the logged client IP.
+    #[serde_as(as = "Vec<DisplayFromStr>")]
+    pub trusted_proxies: Vec<IpCidr>,
 }
 
 impl Default for PanierConfig {
@@ -30,6 +34,7 @@ impl Default for PanierConfig {
             listen: ListenAddress::new("0.0.0.0:8080").unwrap(),
             log_level: LevelFilter::INFO,
             json_log: false,
+            trusted_proxies: Vec::new(),
         }
     }
 }

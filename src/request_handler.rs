@@ -1,6 +1,7 @@
 use crate::after_request_inspection::{
     AfterRequestInspectionErrors, inspect_after_request, validate_response_content,
 };
+use crate::appstate::AppState;
 use crate::before_request_inspection::inspect_before_request;
 use crate::config_file::HttpMethods;
 use crate::during_request_filter::{
@@ -18,7 +19,6 @@ use crate::inspection_http_errors::{
 use crate::reqwest_dns_resolver::PanierReqwestDnsResolver;
 use crate::reqwest_redirect_policy::build_reqwest_redirect_policy;
 use crate::resolved_host_policy::ResolvedHostPolicy;
-use crate::server::AppState;
 use anyhow::Chain;
 use axum::body::{Body, HttpBody};
 use axum::extract::rejection::QueryRejection;
@@ -26,6 +26,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, debug_handler};
+use axum_client_addr::ClientIp;
 use axum_valid::{Validated, ValidifyRejection};
 use http_body_util::{BodyDataStream, BodyExt, LengthLimitError, Limited};
 use serde::Deserialize;
@@ -50,6 +51,7 @@ pub struct ProxyRequestQuery {
 #[debug_handler]
 pub async fn on_proxy_request(
     State(state): State<AppState>,
+    client_ip: ClientIp,
     method: Method,
     Path(proxy_name): Path<String>,
     query_params: Result<Validated<Query<ProxyRequestQuery>>, ValidifyRejection<QueryRejection>>,
@@ -65,6 +67,7 @@ pub async fn on_proxy_request(
     let span = tracing::error_span!(
         "proxy_request",
         req_id = %request_id,
+        %client_ip,
         %method,
         proxy = %proxy_name,
         proxy_url,
@@ -113,7 +116,7 @@ async fn handle_proxy_request(
     let http_method = match HttpMethods::try_from(&method) {
         Ok(o) => o,
         Err(e) => {
-            tracing::warn!("{e}");
+            tracing::warn!(error = %e, "Request rejected");
             return (
                 StatusCode::BAD_REQUEST,
                 Json(PanierHttpJsonError::new(Some(e.to_string()))),
@@ -131,7 +134,7 @@ async fn handle_proxy_request(
 
     for result in &before_request_inspection_results {
         if let Err(err) = result {
-            tracing::warn!("{err}");
+            tracing::warn!(error = %err, "Request rejected");
             break;
         }
     }
@@ -152,13 +155,13 @@ async fn handle_proxy_request(
     {
         Ok(resolved) => Arc::new(resolved),
         Err(err) => {
-            tracing::warn!("{err}");
+            tracing::warn!(error = %err, "Failed to resolve host policy");
             return map_resolved_host_policy_error(&err);
         }
     };
 
     if let Err(err) = check_is_allowed_url_ip_literal(&host_policy, &query_params.req) {
-        tracing::warn!("{err}");
+        tracing::warn!(error = %err, "Request rejected");
         return map_during_request_inspection_error(&err);
     }
 
@@ -226,7 +229,7 @@ async fn handle_proxy_request(
         Ok(resp) => resp,
         Err(err) => {
             let cause = Chain::new(&err).last().unwrap_or(&err);
-            tracing::warn!("Upstream request error: {cause}");
+            tracing::warn!(error = %cause, "Upstream request error");
             return map_upstream_reqwest_error(&err);
         }
     };
@@ -241,7 +244,7 @@ async fn handle_proxy_request(
 
     for result in &after_request_inspection_results {
         if let Err(err) = result {
-            tracing::warn!("{err}");
+            tracing::warn!(error = %err, "Response rejected");
             break;
         }
     }
@@ -280,15 +283,15 @@ async fn handle_proxy_request(
                 if err.is::<LengthLimitError>() {
                     let limit_err =
                         AfterRequestInspectionErrors::ResponseBodyLimitExceeded { max_size_bytes };
-                    tracing::warn!("{limit_err}");
+                    tracing::warn!(error = %limit_err, "Response rejected");
                     return map_after_request_inspection_error(&limit_err);
                 }
                 if let Some(req_err) = err.downcast_ref::<reqwest::Error>() {
                     let cause = Chain::new(req_err).last().unwrap_or(req_err);
-                    tracing::warn!("Upstream response body error: {cause}");
+                    tracing::warn!(error = %cause, "Upstream response body error");
                     return map_upstream_reqwest_error(req_err);
                 }
-                tracing::warn!("Upstream response body error: {err}");
+                tracing::warn!(error = %err, "Upstream response body error");
                 return (
                     StatusCode::BAD_GATEWAY,
                     Json(PanierHttpJsonError::new(Some(
@@ -300,7 +303,7 @@ async fn handle_proxy_request(
         };
 
         if let Err(err) = validate_response_content(proxy, &collected_bytes) {
-            tracing::warn!("{err}");
+            tracing::warn!(error = %err, "Response rejected");
             return map_after_request_inspection_error(&err);
         }
 

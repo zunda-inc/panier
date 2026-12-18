@@ -1,7 +1,9 @@
+use clap::Parser;
 use panier::commands::PanierCommands;
 use panier::config_file::{PanierConfig, Proxy};
 use panier::config_file_tools::{merge_config, parse_config_file};
 use panier::listen_address::{ListenAddress, ListenAddressError};
+use rstest::rstest;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use tempfile::NamedTempFile;
@@ -44,6 +46,7 @@ fn test_merge_config_priority_and_invalid_listen() {
         listen: ListenAddress::new("192.168.1.10:8000").unwrap(),
         log_level: LevelFilter::WARN,
         json_log: true,
+        trusted_proxies: vec!["10.0.0.0/8".parse().unwrap()],
     };
 
     let preserved = merge_config(&make_command(None, None, None), &file_config).unwrap();
@@ -70,6 +73,14 @@ fn test_merge_config_priority_and_invalid_listen() {
             listen_address: "localhost:8080".to_string(),
         }
     );
+}
+
+#[rstest]
+#[case::bare_flag(&["panier", "--json-log"], Some(true))]
+#[case::explicit_value(&["panier", "--json-log", "false"], Some(false))]
+fn test_cli_json_log_value_is_optional(#[case] args: &[&str], #[case] expected: Option<bool>) {
+    let command = PanierCommands::try_parse_from(args).unwrap();
+    assert_eq!(command.json_log, expected);
 }
 
 #[test]
@@ -102,7 +113,9 @@ fn test_cli_starts_listening_after_applying_configured_logger() {
     let started = BufReader::new(child.stderr.take().unwrap())
         .lines()
         .map_while(Result::ok)
-        .any(|line| line.contains(r#""message":"Listening on 127.0.0.1:0""#));
+        .any(|line| {
+            line.contains(r#""message":"Listening""#) && line.contains(r#""listen":"127.0.0.1:0""#)
+        });
     child.kill().unwrap();
     child.wait().unwrap();
     assert!(started);

@@ -109,8 +109,8 @@ panier [OPTIONS]
   default: `0.0.0.0:8080`)
 - `--log-level <LOG_LEVEL>`: `off`, `error`, `warn`, `info` (default), `debug` or `trace` (env:
   `PANIER_LOG_LEVEL`)
-- `-j`, `--json-log <JSON_LOG>`: `true` or `false`, writes logs as JSON (env: `PANIER_JSON_LOG`,
-  default: `false`)
+- `-j`, `--json-log [<JSON_LOG>]`: writes logs as JSON. A bare `--json-log` means `true`; `true` or
+  `false` can also be given (env: `PANIER_JSON_LOG`, default: `false`)
 - `--check-config`: validates the config file and exits without starting the server
 
 Command-line options take precedence over environment variables, which in turn override the
@@ -223,14 +223,19 @@ proxies:
 
 ### Server settings
 
-| Field       | Default        | Values                                                                     |
-|-------------|----------------|----------------------------------------------------------------------------|
-| `listen`    | `0.0.0.0:8080` | IPv4 `IP:PORT` (like `127.0.0.1:8080`) or IPv6 `[IP]:PORT` (`[::1]:8080`)  |
-| `log_level` | `info`         | `off`, `error`, `warn`, `info`, `debug`, `trace`                           |
-| `json_log`  | `false`        | `true`, `false`                                                            |
+| Field             | Default        | Values                                                                     |
+|-------------------|----------------|----------------------------------------------------------------------------|
+| `listen`          | `0.0.0.0:8080` | IPv4 `IP:PORT` (like `127.0.0.1:8080`) or IPv6 `[IP]:PORT` (`[::1]:8080`)  |
+| `log_level`       | `info`         | `off`, `error`, `warn`, `info`, `debug`, `trace`                           |
+| `json_log`        | `false`        | `true`, `false`                                                            |
+| `trusted_proxies` | `[]`           | IP addresses or CIDR ranges, like `["10.0.0.0/8", "::1"]`                  |
 
 Binding `[::]:8080` follows the OS dual-stack setting (`IPV6_V6ONLY`), which accepts both IPv6 and
 IPv4 connections by default on Linux and macOS.
+
+Request logs carry the caller's address as `client_ip`: the address that connected to panier, or,
+when that address is in `trusted_proxies`, the last address in `X-Forwarded-For` (or `Forwarded`)
+that is not in `trusted_proxies`.
 
 ## Endpoints and status codes
 

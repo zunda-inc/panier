@@ -1,20 +1,15 @@
+use crate::appstate::{AppState, build_app_state_from_config};
 use crate::config_file::PanierConfig;
-use crate::dns::build_hickory_resolver;
 use crate::http_errors::PanierHttpJsonError;
 use crate::request_handler::on_proxy_request;
+use axum::extract::Request;
 use axum::http::StatusCode;
 use axum::routing::{any, get};
 use axum::{Json, Router};
-use hickory_resolver::Resolver;
-use hickory_resolver::net::runtime::TokioRuntimeProvider;
-use std::sync::Arc;
+use axum_client_addr::ClientIp;
+use std::net::SocketAddr;
 use tokio::signal;
-
-#[derive(Clone)]
-pub struct AppState {
-    pub config: Arc<PanierConfig>,
-    pub resolver: Arc<Resolver<TokioRuntimeProvider>>,
-}
+use uuid::Uuid;
 
 pub fn build_router(state: AppState) -> Router {
     Router::new()
@@ -26,15 +21,14 @@ pub fn build_router(state: AppState) -> Router {
 
 pub async fn start_server(config: &PanierConfig) -> Result<(), Box<dyn std::error::Error>> {
     // build our application with a route
-    let app = build_router(AppState {
-        config: Arc::new(config.clone()),
-        resolver: Arc::new(build_hickory_resolver()?),
-    });
+    let app = build_router(build_app_state_from_config(config)?);
 
     let listener = tokio::net::TcpListener::bind(config.listen.to_str()).await?;
-    tracing::info!("Listening on {}", config.listen.to_str());
+    tracing::info!(listen = %config.listen.to_str(), "Listening");
 
-    axum::serve(listener, app)
+    // `ClientIp` needs the socket peer address from `ConnectInfo`.
+    let service = app.into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, service)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
@@ -70,11 +64,22 @@ pub struct HealthResponse {
     pub ok: bool,
 }
 
-async fn health() -> (StatusCode, Json<HealthResponse>) {
+async fn health(client_ip: ClientIp) -> (StatusCode, Json<HealthResponse>) {
+    let request_id = Uuid::now_v7();
+    let span = tracing::error_span!("health_request", req_id = %request_id, %client_ip);
+    tracing::info!(parent: &span, "health request received");
+
     (StatusCode::OK, Json(HealthResponse { ok: true }))
 }
 
-async fn any_not_found() -> (StatusCode, Json<PanierHttpJsonError>) {
+async fn any_not_found(
+    client_ip: ClientIp,
+    request: Request,
+) -> (StatusCode, Json<PanierHttpJsonError>) {
+    let request_id = Uuid::now_v7();
+    let span = tracing::error_span!("any_not_found_handler", req_id = %request_id, %client_ip);
+    tracing::warn!(parent: &span, request_url = %request.uri(), "Requested path not found.");
+
     (
         StatusCode::NOT_FOUND,
         Json(PanierHttpJsonError::new(Some("Not found.".to_string()))),
