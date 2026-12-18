@@ -2,6 +2,7 @@ use crate::config_file::PanierConfig;
 use crate::dns::build_hickory_resolver;
 use crate::http_errors::PanierHttpJsonError;
 use crate::request_handler::on_proxy_request;
+use axum::extract::Request;
 use axum::http::StatusCode;
 use axum::routing::{any, get};
 use axum::{Json, Router};
@@ -9,6 +10,7 @@ use hickory_resolver::Resolver;
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
 use std::sync::Arc;
 use tokio::signal;
+use uuid::Uuid;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -71,10 +73,18 @@ pub struct HealthResponse {
 }
 
 async fn health() -> (StatusCode, Json<HealthResponse>) {
+    let request_id = Uuid::now_v7();
+    let span = tracing::error_span!("health_request", req_id = %request_id);
+    tracing::info!(parent: &span, "health request received");
+
     (StatusCode::OK, Json(HealthResponse { ok: true }))
 }
 
-async fn any_not_found() -> (StatusCode, Json<PanierHttpJsonError>) {
+async fn any_not_found(request: Request) -> (StatusCode, Json<PanierHttpJsonError>) {
+    let request_id = Uuid::now_v7();
+    let span = tracing::error_span!("any_not_found_handler", req_id = %request_id);
+    tracing::warn!(parent: &span, "Requested path `{request_url}` not found.", request_url = request.uri());
+
     (
         StatusCode::NOT_FOUND,
         Json(PanierHttpJsonError::new(Some("Not found.".to_string()))),
