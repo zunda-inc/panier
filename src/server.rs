@@ -1,4 +1,4 @@
-use crate::appstate::{AppState, build_app_state_from_config, build_client_ip_config};
+use crate::appstate::{AppState, build_app_state_from_config};
 use crate::config_file::PanierConfig;
 use crate::http_errors::PanierHttpJsonError;
 use crate::request_handler::on_proxy_request;

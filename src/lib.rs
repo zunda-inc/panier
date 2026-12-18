@@ -1,4 +1,5 @@
 pub mod after_request_inspection;
+pub mod appstate;
 pub mod before_request_inspection;
 pub mod commands;
 pub mod config_file;
@@ -18,4 +19,3 @@ pub mod reqwest_dns_resolver;
 pub mod reqwest_redirect_policy;
 pub mod resolved_host_policy;
 pub mod server;
-pub mod appstate;

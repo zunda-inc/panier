@@ -1,6 +1,7 @@
 use crate::after_request_inspection::{
     AfterRequestInspectionErrors, inspect_after_request, validate_response_content,
 };
+use crate::appstate::AppState;
 use crate::before_request_inspection::inspect_before_request;
 use crate::config_file::HttpMethods;
 use crate::during_request_filter::{
@@ -35,7 +36,6 @@ use tracing::Instrument;
 use url::Url;
 use uuid::Uuid;
 use validify::Validate;
-use crate::appstate::AppState;
 
 /// Default cap (10 MiB) on decompressed responses when no `http_response_size_limit` is set.
 const DEFAULT_VALIDATE_CONTENT_MAX_SIZE_BYTES: u64 = 10 * 1024 * 1024;

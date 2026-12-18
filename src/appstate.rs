@@ -26,7 +26,7 @@ pub fn build_client_ip_config(
     let cidrs = config.trusted_proxies.clone();
     let proxies = cidrs
         .iter()
-        .map(|cidr| TrustedProxyRule::new(cidr.clone()))
+        .map(|cidr| TrustedProxyRule::new(*cidr))
         .collect::<Vec<_>>();
 
     ClientIpConfig::builder()
