@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="380" viewBox="0 0 760 380" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title id="title">Proxied requests per second by CPU count (release)</title>
+<desc id="desc">About 700 requests per second per core: 706 on 1 CPU, 2,578 on 4, 4,708 on 8, and 5,920 on 16 with SMT.</desc>
+<style>@media (prefers-color-scheme: dark){.bg{fill:#191919;stroke:#ffffff}.ink{fill:#efefef}.ink2{fill:#9c9c9c}.grid{stroke:#303030}.axis{stroke:#474747}.l1{stroke:#338ced}.f1{fill:#338ced}.l2{stroke:#e76624}.f2{fill:#e76624}.ring{stroke:#191919}.wash{fill:#ffffff}}</style>
+<rect x="0.5" y="0.5" width="759" height="379" rx="8" stroke-opacity="0.1" class="bg" fill="#ffffff" stroke="#0b0b0b"/>
+<text x="24.0" y="30.0" font-size="15" text-anchor="start" font-weight="600" class="ink" fill="#191919">Proxied requests per second by CPU count (release)</text>
+<text x="24.0" y="50.0" font-size="12" text-anchor="start" class="ink2" fill="#666666">64 concurrent requests, panier pinned to the given CPUs. Median of 3 runs.</text>
+<text x="56.0" y="328.0" font-size="11" text-anchor="end" font-variant-numeric="tabular-nums" class="ink2" fill="#666666">0</text>
+<line x1="64.0" y1="266.0" x2="736.0" y2="266.0" stroke-width="1" class="grid" stroke="#e7e7e7"/>
+<text x="56.0" y="270.0" font-size="11" text-anchor="end" font-variant-numeric="tabular-nums" class="ink2" fill="#666666">2,000</text>
+<line x1="64.0" y1="208.0" x2="736.0" y2="208.0" stroke-width="1" class="grid" stroke="#e7e7e7"/>
+<text x="56.0" y="212.0" font-size="11" text-anchor="end" font-variant-numeric="tabular-nums" class="ink2" fill="#666666">4,000</text>
+<line x1="64.0" y1="150.0" x2="736.0" y2="150.0" stroke-width="1" class="grid" stroke="#e7e7e7"/>
+<text x="56.0" y="154.0" font-size="11" text-anchor="end" font-variant-numeric="tabular-nums" class="ink2" fill="#666666">6,000</text>
+<line x1="64.0" y1="92.0" x2="736.0" y2="92.0" stroke-width="1" class="grid" stroke="#e7e7e7"/>
+<text x="56.0" y="96.0" font-size="11" text-anchor="end" font-variant-numeric="tabular-nums" class="ink2" fill="#666666">8,000</text>
+<text x="56.0" y="80.0" font-size="11" text-anchor="end" class="ink2" fill="#666666">req/s</text>
+<path d="M119.2,324L119.2,307.5Q119.2,303.5 123.2,303.5L139.2,303.5Q143.2,303.5 143.2,307.5L143.2,324Z" class="f1" fill="#257de0"/>
+<text x="131.2" y="295.5" font-size="12" text-anchor="middle" font-variant-numeric="tabular-nums" class="ink" fill="#191919">706</text>
+<text x="131.2" y="342.0" font-size="11" text-anchor="middle" class="ink2" fill="#666666">1</text>
+<path d="M253.6,324L253.6,287.3Q253.6,283.3 257.6,283.3L273.6,283.3Q277.6,283.3 277.6,287.3L277.6,324Z" class="f1" fill="#257de0"/>
+<text x="265.6" y="275.3" font-size="12" text-anchor="middle" font-variant-numeric="tabular-nums" class="ink" fill="#191919">1,405</text>
+<text x="265.6" y="342.0" font-size="11" text-anchor="middle" class="ink2" fill="#666666">2</text>
+<path d="M388.0,324L388.0,253.2Q388.0,249.2 392.0,249.2L408.0,249.2Q412.0,249.2 412.0,253.2L412.0,324Z" class="f1" fill="#257de0"/>
+<text x="400.0" y="241.2" font-size="12" text-anchor="middle" font-variant-numeric="tabular-nums" class="ink" fill="#191919">2,578</text>
+<text x="400.0" y="342.0" font-size="11" text-anchor="middle" class="ink2" fill="#666666">4</text>
+<path d="M522.4,324L522.4,191.5Q522.4,187.5 526.4,187.5L542.4,187.5Q546.4,187.5 546.4,191.5L546.4,324Z" class="f1" fill="#257de0"/>
+<text x="534.4" y="179.5" font-size="12" text-anchor="middle" font-variant-numeric="tabular-nums" class="ink" fill="#191919">4,708</text>
+<text x="534.4" y="342.0" font-size="11" text-anchor="middle" class="ink2" fill="#666666">8</text>
+<path d="M656.8,324L656.8,156.3Q656.8,152.3 660.8,152.3L676.8,152.3Q680.8,152.3 680.8,156.3L680.8,324Z" class="f1" fill="#257de0"/>
+<text x="668.8" y="144.3" font-size="12" text-anchor="middle" font-variant-numeric="tabular-nums" class="ink" fill="#191919">5,920</text>
+<text x="668.8" y="342.0" font-size="11" text-anchor="middle" class="ink2" fill="#666666">16 (8 cores, SMT)</text>
+<line x1="64.0" y1="324.0" x2="736.0" y2="324.0" stroke-width="1" class="axis" stroke="#c2c2c2"/>
+<text x="400.0" y="366.0" font-size="12" text-anchor="middle" class="ink2" fill="#666666">CPUs given to panier</text>
+</svg>
