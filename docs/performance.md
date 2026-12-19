@@ -4,13 +4,13 @@ This document records the memory use and throughput of panier 0.2.0, measured on
 
 ## Summary
 
-|                                           | Release build         | Debug build         |
-|-------------------------------------------|-----------------------|---------------------|
-| Proxied requests (`200`) on 4 CPU cores   | 2,400–2,700 req/s     | 370–395 req/s       |
-| CPU time per proxied request              | about 1.5 ms          | about 10 ms         |
-| Rejected requests (`403`) on 4 CPU cores  | 280,000–340,000 req/s | 32,000–36,000 req/s |
-| RSS when idle after startup               | 9.0 MB                | 18.9 MB             |
-| RSS per proxied request in flight         | about 170 KB          | about 165 KB        |
+|                                          | Release build         | Debug build         |
+|------------------------------------------|-----------------------|---------------------|
+| Proxied requests (`200`) on 4 CPU cores  | 2,400–2,700 req/s     | 370–395 req/s       |
+| CPU time per proxied request             | about 1.5 ms          | about 10 ms         |
+| Rejected requests (`403`) on 4 CPU cores | 280,000–340,000 req/s | 32,000–36,000 req/s |
+| RSS when idle after startup              | 9.0 MiB               | 18.9 MiB            |
+| RSS per proxied request in flight        | about 170 KiB         | about 165 KiB       |
 
 The request rates are for 8 or more concurrent requests, where the CPU is busy all the time.
 
@@ -38,13 +38,13 @@ The request rates are for 8 or more concurrent requests, where the CPU is busy a
 
 A proxied request takes about 1.5 ms of CPU time in the release build, so one connection gets 663 req/s and 4 cores are busy from 8 concurrent requests on. Past that point, requests wait for the CPU: throughput stays at 2,400–2,700 req/s and latency grows with the concurrency.
 
-| Concurrency | Release req/s | Release p50 / p99 | Debug req/s | Debug p50 / p99   |
-|-------------|---------------|-------------------|-------------|-------------------|
-| 1           | 663           | 1.5 / 2.2 ms      | 102         | 9.6 / 12 ms       |
-| 8           | 2,708         | 2.9 / 4.4 ms      | 390         | 20 / 31 ms        |
-| 64          | 2,552         | 25 / 40 ms        | 393         | 161 / 260 ms      |
-| 256         | 2,509         | 100 / 184 ms      | 387         | 648 / 1,223 ms    |
-| 1,024       | 2,404         | 414 / 647 ms      | 369         | 2,755 / 5,191 ms  |
+| Concurrency | Release req/s | Release p50 / p99 | Debug req/s | Debug p50 / p99  |
+|-------------|---------------|-------------------|-------------|------------------|
+| 1           | 663           | 1.5 / 2.2 ms      | 102         | 9.6 / 12 ms      |
+| 8           | 2,708         | 2.9 / 4.4 ms      | 390         | 20 / 31 ms       |
+| 64          | 2,552         | 25 / 40 ms        | 393         | 161 / 260 ms     |
+| 256         | 2,509         | 100 / 184 ms      | 387         | 648 / 1,223 ms   |
+| 1,024       | 2,404         | 414 / 647 ms      | 369         | 2,755 / 5,191 ms |
 
 Rejected requests make no upstream connection and take 11–12 µs of CPU time in the release build and 110–135 µs in the debug build:
 
@@ -63,10 +63,10 @@ A real upstream is across a network, so a request also waits without using the C
 
 | Concurrency | Release req/s | Release RSS | Debug req/s | Debug RSS |
 |-------------|---------------|-------------|-------------|-----------|
-| 16          | 78            | 17.6 MB     | 73          | 29.4 MB   |
-| 64          | 309           | 27.5 MB     | 251         | 39.5 MB   |
-| 256         | 1,213         | 64.1 MB     | 376         | 81.2 MB   |
-| 1,024       | 1,957         | 205.2 MB    | 380         | 202.7 MB  |
+| 16          | 78            | 17.6 MiB    | 73          | 29.4 MiB  |
+| 64          | 309           | 27.5 MiB    | 251         | 39.5 MiB  |
+| 256         | 1,213         | 64.1 MiB    | 376         | 81.2 MiB  |
+| 1,024       | 1,957         | 205.2 MiB   | 380         | 202.7 MiB |
 
 Throughput is the concurrency divided by the response time until the CPU runs out, and the RSS is about the same as with the fast upstream at the same concurrency.
 
@@ -76,13 +76,13 @@ Throughput is the concurrency divided by the response time until the CPU runs ou
 
 The release build at 64 concurrent proxied requests, pinned to 1, 2, 4, or 8 physical cores, or to 8 cores and their SMT siblings:
 
-| CPUs                  | req/s | req/s per CPU | Threads | RSS     |
-|-----------------------|-------|---------------|---------|---------|
-| 1                     | 706   | 706           | 3       | 23.7 MB |
-| 2                     | 1,405 | 702           | 4       | 25.7 MB |
-| 4                     | 2,578 | 644           | 6       | 26.3 MB |
-| 8                     | 4,708 | 589           | 10      | 28.0 MB |
-| 16 (8 cores with SMT) | 5,920 | 370           | 18      | 32.8 MB |
+| CPUs                  | req/s | req/s per CPU | Threads | RSS      |
+|-----------------------|-------|---------------|---------|----------|
+| 1                     | 706   | 706           | 3       | 23.7 MiB |
+| 2                     | 1,405 | 702           | 4       | 25.7 MiB |
+| 4                     | 2,578 | 644           | 6       | 26.3 MiB |
+| 8                     | 4,708 | 589           | 10      | 28.0 MiB |
+| 16 (8 cores with SMT) | 5,920 | 370           | 18      | 32.8 MiB |
 
 Tokio starts one worker thread for each CPU that panier may use, and RSS grows a little with the number of threads.
 
@@ -92,24 +92,24 @@ Tokio starts one worker thread for each CPU that panier may use, and RSS grows a
 
 | Proxied requests in flight | Release RSS | Release heap | Debug RSS | Debug heap |
 |----------------------------|-------------|--------------|-----------|------------|
-| Idle after startup         | 9.0 MB      | 1.0 MB       | 18.9 MB   | 1.7 MB     |
-| 1                          | 15.0 MB     | 3.7 MB       | 26.3 MB   | 5.2 MB     |
-| 64                         | 26.1 MB     | 14.8 MB      | 37.5 MB   | 16.2 MB    |
-| 256                        | 63.6 MB     | 52.3 MB      | 74.5 MB   | 53.4 MB    |
-| 1,024                      | 188.0 MB    | 176.8 MB     | 193.5 MB  | 172.2 MB   |
-| Idle 15 s after 1,024      | 184.9 MB    | 173.7 MB     | 191.9 MB  | 170.8 MB   |
+| Idle after startup         | 9.0 MiB     | 1.0 MiB      | 18.9 MiB  | 1.7 MiB    |
+| 1                          | 15.0 MiB    | 3.7 MiB      | 26.3 MiB  | 5.2 MiB    |
+| 64                         | 26.1 MiB    | 14.8 MiB     | 37.5 MiB  | 16.2 MiB   |
+| 256                        | 63.6 MiB    | 52.3 MiB     | 74.5 MiB  | 53.4 MiB   |
+| 1,024                      | 188.0 MiB   | 176.8 MiB    | 193.5 MiB | 172.2 MiB  |
+| Idle 15 s after 1,024      | 184.9 MiB   | 173.7 MiB    | 191.9 MiB | 170.8 MiB  |
 
-"Heap" is `RssAnon`. The rest of the RSS is mostly the executable mapped into memory, 8.0 MB for release and 17.2 MB for debug, whose unoptimized code is larger. That is why the debug build starts 10 MB larger.
+"Heap" is `RssAnon`. The rest of the RSS is mostly the executable mapped into memory, 8.0 MiB for release and 17.2 MiB for debug, whose unoptimized code is larger. That is why the debug build starts 10 MiB larger.
 
-- Each proxied request in flight adds about 170 KB, from a linear fit between 64 and 1,024 concurrent requests. The results with the slower upstream show the same, so a rough estimate for the release build is `RSS ≈ 19 MB + 0.17 MB × requests in flight`, where the requests in flight are about the request rate times the upstream response time.
-- Rejected requests hold much less: 1,024 concurrent connections took 33.4 MB in the release build.
-- RSS does not go down after a burst. In a separate run, RSS was still 188 MB 30 seconds after a burst at 1,024 concurrent requests. Calling `malloc_trim(0)` in the process from `gdb` brought it down to 30 MB, and a second identical burst brought it back to 193 MB. The memory is free memory that glibc `malloc` keeps for reuse, so a memory limit has to allow for the highest concurrency that panier sees.
+- Each proxied request in flight adds about 170 KiB, from a linear fit between 64 and 1,024 concurrent requests. The results with the slower upstream show the same, so a rough estimate for the release build is `RSS ≈ 19 MiB + 0.17 MiB × requests in flight`, where the requests in flight are about the request rate times the upstream response time.
+- Rejected requests hold much less: 1,024 concurrent connections took 33.4 MiB in the release build.
+- RSS does not go down after a burst. In a separate run, RSS was still 184 MiB 30 seconds after a burst at 1,024 concurrent requests. Calling `malloc_trim(0)` in the process from `gdb` brought it down to 29 MiB, and a second identical burst brought it back to 188 MiB. The memory is free memory that glibc `malloc` keeps for reuse, so a memory limit has to allow for the highest concurrency that panier sees.
 
 ### Over time
 
 ![Memory (RSS) during 5 minutes of load](images/performance-memory-over-time.svg)
 
-At 64 concurrent proxied requests for 300 seconds, the release build served 786,331 requests (2,621 req/s) and stayed between 25.6 and 26.6 MB after the first 30 seconds. The debug build served 117,528 requests (392 req/s) and stayed between 36.7 and 38.0 MB.
+At 64 concurrent proxied requests for 300 seconds, the release build served 786,331 requests (2,621 req/s) and stayed between 25.6 and 26.6 MiB after the first 30 seconds. The debug build served 117,528 requests (392 req/s) and stayed between 36.7 and 38.0 MiB.
 
 ## Where the CPU time goes
 

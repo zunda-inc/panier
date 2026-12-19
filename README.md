@@ -271,8 +271,8 @@ With panier pinned to 4 CPU cores, a local HTTPS upstream, and
 |-----------------------------------|-----------------------|---------------------|
 | Proxied requests (`200`)          | 2,400–2,700 req/s     | 370–395 req/s       |
 | Rejected requests (`403`)         | 280,000–340,000 req/s | 32,000–36,000 req/s |
-| RSS when idle after startup       | 9 MB                  | 19 MB               |
-| RSS per proxied request in flight | about 170 KB          | about 165 KB        |
+| RSS when idle after startup       | 9 MiB                 | 19 MiB              |
+| RSS per proxied request in flight | about 170 KiB         | about 165 KiB       |
 
 Memory grows with the number of requests in flight and stays at its peak after a burst. See
 [docs/performance.md](docs/performance.md) for the setup, charts, and more results.
