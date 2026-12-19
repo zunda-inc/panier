@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="350" viewBox="0 0 760 350" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title id="title">Where the CPU time of proxied requests goes (release)</title>
+<desc id="desc">Parsing the system CA certificates takes 37.6% and the file system calls that read them 20.6%; TLS cryptography takes 14.4%.</desc>
+<style>@media (prefers-color-scheme: dark){.bg{fill:#191919;stroke:#ffffff}.ink{fill:#efefef}.ink2{fill:#9c9c9c}.grid{stroke:#303030}.axis{stroke:#474747}.l1{stroke:#338ced}.f1{fill:#338ced}.l2{stroke:#e76624}.f2{fill:#e76624}.ring{stroke:#191919}.wash{fill:#ffffff}}</style>
+<rect x="0.5" y="0.5" width="759" height="349" rx="8" stroke-opacity="0.1" class="bg" fill="#ffffff" stroke="#0b0b0b"/>
+<text x="24.0" y="30.0" font-size="15" text-anchor="start" font-weight="600" class="ink" fill="#191919">Where the CPU time of proxied requests goes (release)</text>
+<text x="24.0" y="50.0" font-size="12" text-anchor="start" class="ink2" fill="#666666">Share of perf samples at 64 concurrent requests. Loading the system CA store takes about 58%.</text>
+<text x="288.0" y="105.0" font-size="12" text-anchor="end" class="ink" fill="#191919">System CA store: PEM and base64 parsing</text>
+<path d="M300,92L666.0,92Q670.0,92 670.0,96L670.0,106Q670.0,110 666.0,110L300,110Z" class="f1" fill="#257de0"/>
+<text x="678.0" y="105.0" font-size="12" text-anchor="start" font-variant-numeric="tabular-nums" class="ink" fill="#191919">37.6%</text>
+<text x="288.0" y="139.0" font-size="12" text-anchor="end" class="ink" fill="#191919">System CA store: file system calls</text>
+<path d="M300,126L498.7,126Q502.7,126 502.7,130L502.7,140Q502.7,144 498.7,144L300,144Z" class="f1" fill="#257de0"/>
+<text x="510.7" y="139.0" font-size="12" text-anchor="start" font-variant-numeric="tabular-nums" class="ink" fill="#191919">20.6%</text>
+<text x="288.0" y="173.0" font-size="12" text-anchor="end" class="ink" fill="#191919">TLS cryptography (aws-lc)</text>
+<path d="M300,160L437.7,160Q441.7,160 441.7,164L441.7,174Q441.7,178 437.7,178L300,178Z" class="f1" fill="#257de0"/>
+<text x="449.7" y="173.0" font-size="12" text-anchor="start" font-variant-numeric="tabular-nums" class="ink" fill="#191919">14.4%</text>
+<text x="288.0" y="207.0" font-size="12" text-anchor="end" class="ink" fill="#191919">HTTP, async runtime, logging, and so on</text>
+<path d="M300,194L382.6,194Q386.6,194 386.6,198L386.6,208Q386.6,212 382.6,212L300,212Z" class="f1" fill="#257de0"/>
+<text x="394.6" y="207.0" font-size="12" text-anchor="start" font-variant-numeric="tabular-nums" class="ink" fill="#191919">8.8%</text>
+<text x="288.0" y="241.0" font-size="12" text-anchor="end" class="ink" fill="#191919">Kernel: network and scheduling</text>
+<path d="M300,228L376.7,228Q380.7,228 380.7,232L380.7,242Q380.7,246 376.7,246L300,246Z" class="f1" fill="#257de0"/>
+<text x="388.7" y="241.0" font-size="12" text-anchor="start" font-variant-numeric="tabular-nums" class="ink" fill="#191919">8.2%</text>
+<text x="288.0" y="275.0" font-size="12" text-anchor="end" class="ink" fill="#191919">libc: malloc, memcpy, and so on</text>
+<path d="M300,262L363.9,262Q367.9,262 367.9,266L367.9,276Q367.9,280 363.9,280L300,280Z" class="f1" fill="#257de0"/>
+<text x="375.9" y="275.0" font-size="12" text-anchor="start" font-variant-numeric="tabular-nums" class="ink" fill="#191919">6.9%</text>
+<text x="288.0" y="309.0" font-size="12" text-anchor="end" class="ink" fill="#191919">Certificate DER parsing and checks</text>
+<path d="M300,296L319.6,296Q323.6,296 323.6,300L323.6,310Q323.6,314 319.6,314L300,314Z" class="f1" fill="#257de0"/>
+<text x="331.6" y="309.0" font-size="12" text-anchor="start" font-variant-numeric="tabular-nums" class="ink" fill="#191919">2.4%</text>
+<line x1="300.0" y1="84.0" x2="300.0" y2="322.0" stroke-width="1" class="axis" stroke="#c2c2c2"/>
+</svg>

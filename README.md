@@ -262,6 +262,21 @@ When panier rejects a request or an upstream response, it returns a JSON body su
 > `502 Bad Gateway`, whereas a chunked stream that exceeds the limit after headers have been sent
 > aborts the stream.
 
+## Performance
+
+With panier pinned to 4 CPU cores, a local HTTPS upstream, and
+[`samples/oauth_client_id_metadata_document.yml`](samples/oauth_client_id_metadata_document.yml):
+
+|                                   | Release build         | Debug build         |
+|-----------------------------------|-----------------------|---------------------|
+| Proxied requests (`200`)          | 2,400–2,700 req/s     | 370–395 req/s       |
+| Rejected requests (`403`)         | 280,000–340,000 req/s | 32,000–36,000 req/s |
+| RSS when idle after startup       | 9 MB                  | 19 MB               |
+| RSS per proxied request in flight | about 170 KB          | about 165 KB        |
+
+Memory grows with the number of requests in flight and stays at its peak after a burst. See
+[docs/performance.md](docs/performance.md) for the setup, charts, and more results.
+
 ## Development
 
 The Rust toolchain is pinned in [`rust-toolchain.toml`](rust-toolchain.toml), and
