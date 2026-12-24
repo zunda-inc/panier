@@ -21,11 +21,11 @@ use crate::reqwest_redirect_policy::build_reqwest_redirect_policy;
 use crate::resolved_host_policy::ResolvedHostPolicy;
 use anyhow::Chain;
 use axum::body::{Body, HttpBody};
+use axum::debug_handler;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::{Json, debug_handler};
 use axum_client_addr::ClientIp;
 use axum_valid::{Validated, ValidifyRejection};
 use http_body_util::{BodyDataStream, BodyExt, LengthLimitError, Limited};
@@ -104,9 +104,7 @@ async fn handle_proxy_request(
             tracing::warn!("Proxy not found");
             return (
                 StatusCode::NOT_FOUND,
-                Json(PanierHttpJsonError::new(Some(
-                    "Proxy not found".to_string(),
-                ))),
+                PanierHttpJsonError::new(Some("Proxy not found".to_string())),
             )
                 .into_response();
         }
@@ -119,7 +117,7 @@ async fn handle_proxy_request(
             tracing::warn!(error = %e, "Request rejected");
             return (
                 StatusCode::BAD_REQUEST,
-                Json(PanierHttpJsonError::new(Some(e.to_string()))),
+                PanierHttpJsonError::new(Some(e.to_string())),
             )
                 .into_response();
         }
@@ -294,9 +292,7 @@ async fn handle_proxy_request(
                 tracing::warn!(error = %err, "Upstream response body error");
                 return (
                     StatusCode::BAD_GATEWAY,
-                    Json(PanierHttpJsonError::new(Some(
-                        "Upstream request failed".to_string(),
-                    ))),
+                    PanierHttpJsonError::new(Some("Upstream request failed".to_string())),
                 )
                     .into_response();
             }

@@ -72,16 +72,13 @@ async fn health(client_ip: ClientIp) -> (StatusCode, Json<HealthResponse>) {
     (StatusCode::OK, Json(HealthResponse { ok: true }))
 }
 
-async fn any_not_found(
-    client_ip: ClientIp,
-    request: Request,
-) -> (StatusCode, Json<PanierHttpJsonError>) {
+async fn any_not_found(client_ip: ClientIp, request: Request) -> (StatusCode, PanierHttpJsonError) {
     let request_id = Uuid::now_v7();
     let span = tracing::error_span!("any_not_found_handler", req_id = %request_id, %client_ip);
     tracing::warn!(parent: &span, request_url = %request.uri(), "Requested path not found.");
 
     (
         StatusCode::NOT_FOUND,
-        Json(PanierHttpJsonError::new(Some("Not found.".to_string()))),
+        PanierHttpJsonError::new(Some("Not found.".to_string())),
     )
 }

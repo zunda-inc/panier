@@ -69,7 +69,7 @@ The behaviors listed below are **intentional design decisions, specification bou
 ## 9. `/proxy/{proxy_name}?req=<url>` Instead of the Forward-Proxy Protocol
 
 - **Location**: `src/server.rs`, `src/request_handler.rs`
-- **Decision**: The target URL is passed in `req`, and `panier` makes the upstream request itself. It is not a forward proxy: it cannot be set as `HTTP_PROXY`, its own errors look like upstream errors with the same status code, and the final URL after redirects is not reported.
+- **Decision**: The target URL is passed in `req`, and `panier` makes the upstream request itself. It is not a forward proxy: it cannot be set as `HTTP_PROXY`, and the final URL after redirects is not reported.
 - **Rationale**: A forward proxy only tunnels `https`, so inspecting it would need a root certificate on every client, and it has no place for a profile name. Callers must rewrite their URLs instead, which is accepted.
 
 ## 10. No Built-In Deny List

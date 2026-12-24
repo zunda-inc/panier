@@ -6,6 +6,8 @@ use serde::Serialize;
 use std::fmt::Display;
 use validify::ValidationErrors;
 
+pub static PANIER_ERROR_HEADER_NAME: &str = "panier-error";
+
 #[derive(Serialize)]
 pub struct PanierHttpJsonError {
     pub error: bool,
@@ -31,6 +33,12 @@ impl PanierHttpJsonError {
     }
 }
 
+impl IntoResponse for PanierHttpJsonError {
+    fn into_response(self) -> Response {
+        ([(PANIER_ERROR_HEADER_NAME, "true")], Json(self)).into_response()
+    }
+}
+
 pub fn extract_validated<T, R: IntoResponse + Display>(
     param: Result<T, ValidifyRejection<R>>,
 ) -> Result<T, Response> {
@@ -38,13 +46,13 @@ pub fn extract_validated<T, R: IntoResponse + Display>(
         Ok(v) => Ok(v),
         Err(ValidationRejection::Valid(e)) => Err((
             StatusCode::BAD_REQUEST,
-            Json(PanierHttpJsonError::new_validation_error(Some(e))),
+            PanierHttpJsonError::new_validation_error(Some(e)),
         )
             .into_response()),
         Err(ValidationRejection::Inner(e)) => {
             let message = e.to_string();
             let status = e.into_response().status();
-            Err((status, Json(PanierHttpJsonError::new(Some(message)))).into_response())
+            Err((status, PanierHttpJsonError::new(Some(message))).into_response())
         }
     }
 }

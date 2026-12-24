@@ -90,7 +90,7 @@ fn test_filter_response_headers_uses_response_config_and_preserves_multi_value_h
 }
 
 #[test]
-fn test_filter_headers_always_strips_hop_by_hop_and_connection_nominated_headers() {
+fn test_filter_headers_always_strips_hop_by_hop_connection_nominated_and_panier_error_headers() {
     let proxy = Proxy {
         http_request_pass_headers: Some(
             [
@@ -104,6 +104,7 @@ fn test_filter_headers_always_strips_hop_by_hop_and_connection_nominated_headers
                 "Upgrade",
                 "X-Custom-Hop",
                 "X-Second-Hop",
+                "Panier-Error",
             ]
             .into_iter()
             .map(String::from)
@@ -126,6 +127,7 @@ fn test_filter_headers_always_strips_hop_by_hop_and_connection_nominated_headers
         ("upgrade", "websocket"),
         ("x-custom-hop", "must-drop"),
         ("x-second-hop", "must-drop-too"),
+        ("panier-error", "true"),
     ]);
     assert_eq!(
         filter_request_headers(&proxy, &req_input),
@@ -137,6 +139,7 @@ fn test_filter_headers_always_strips_hop_by_hop_and_connection_nominated_headers
         ("connection", "close, x-resp-hop"),
         ("transfer-encoding", "chunked"),
         ("x-resp-hop", "secret"),
+        ("panier-error", "true"),
     ]);
     assert_eq!(
         filter_response_headers(&Proxy::new(), &resp_input),

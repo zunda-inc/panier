@@ -4,7 +4,6 @@ use crate::during_request_inspection::DuringRequestInspectionErrors;
 use crate::http_errors::PanierHttpJsonError;
 use crate::resolved_host_policy::ResolvedHostPolicyError;
 use anyhow::Chain;
-use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 
@@ -19,11 +18,7 @@ pub fn map_before_request_inspection_error(err: &BeforeRequestInspectionErrors) 
         BeforeRequestInspectionErrors::RequestBodyTooLarge { .. } => StatusCode::PAYLOAD_TOO_LARGE,
     };
 
-    (
-        status_code,
-        Json(PanierHttpJsonError::new(Some(err.to_string()))),
-    )
-        .into_response()
+    (status_code, PanierHttpJsonError::new(Some(err.to_string()))).into_response()
 }
 
 pub fn map_before_request_inspection_results_when_error(
@@ -49,11 +44,7 @@ pub fn map_after_request_inspection_error(err: &AfterRequestInspectionErrors) ->
         | AfterRequestInspectionErrors::MaxNodesExceeded { .. } => StatusCode::BAD_GATEWAY,
     };
 
-    (
-        status_code,
-        Json(PanierHttpJsonError::new(Some(err.to_string()))),
-    )
-        .into_response()
+    (status_code, PanierHttpJsonError::new(Some(err.to_string()))).into_response()
 }
 
 pub fn map_after_request_inspection_results_when_error(
@@ -75,9 +66,7 @@ pub fn map_resolved_host_policy_error(err: &ResolvedHostPolicyError) -> Response
 
     (
         status_code,
-        Json(PanierHttpJsonError::new(Some(
-            "Failed to resolve host policy".to_string(),
-        ))),
+        PanierHttpJsonError::new(Some("Failed to resolve host policy".to_string())),
     )
         .into_response()
 }
@@ -98,7 +87,7 @@ pub fn map_during_request_inspection_error(err: &DuringRequestInspectionErrors) 
         _ => err.to_string(),
     };
 
-    (status_code, Json(PanierHttpJsonError::new(Some(message)))).into_response()
+    (status_code, PanierHttpJsonError::new(Some(message))).into_response()
 }
 
 pub fn map_upstream_reqwest_error(err: &reqwest::Error) -> Response {
@@ -120,7 +109,7 @@ pub fn map_upstream_reqwest_error(err: &reqwest::Error) -> Response {
 
     (
         status_code,
-        Json(PanierHttpJsonError::new(Some(message.to_string()))),
+        PanierHttpJsonError::new(Some(message.to_string())),
     )
         .into_response()
 }
