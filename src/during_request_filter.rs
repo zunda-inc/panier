@@ -1,4 +1,5 @@
 use crate::config_file::Proxy;
+use crate::http_errors::PANIER_ERROR_HEADER_NAME;
 use axum::http::HeaderMap;
 use reqwest::header;
 use url::Url;
@@ -49,7 +50,7 @@ fn filter_headers(
     let mut filtered = HeaderMap::new();
 
     for (name, value) in headers {
-        if is_hop_by_hop_header(name.as_str(), headers) {
+        if is_must_denied_header(name.as_str(), headers) {
             continue;
         }
         if is_header_allowed(name.as_str(), pass_headers, drop_headers) {
@@ -60,7 +61,8 @@ fn filter_headers(
     filtered
 }
 
-const HOP_BY_HOP_HEADERS: &[&str] = &[
+const MUST_DENIED_HEADERS: &[&str] = &[
+    // hop-by-hop headers which should not pass through
     "connection",
     "keep-alive",
     "proxy-authenticate",
@@ -70,10 +72,12 @@ const HOP_BY_HOP_HEADERS: &[&str] = &[
     "trailer",
     "transfer-encoding",
     "upgrade",
+    // panier-error header which should not pass through
+    PANIER_ERROR_HEADER_NAME,
 ];
 
-fn is_hop_by_hop_header(header_name: &str, headers: &HeaderMap) -> bool {
-    if HOP_BY_HOP_HEADERS
+fn is_must_denied_header(header_name: &str, headers: &HeaderMap) -> bool {
+    if MUST_DENIED_HEADERS
         .iter()
         .any(|h| h.eq_ignore_ascii_case(header_name))
     {

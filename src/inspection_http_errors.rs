@@ -1,7 +1,7 @@
 use crate::after_request_inspection::AfterRequestInspectionErrors;
 use crate::before_request_inspection::BeforeRequestInspectionErrors;
 use crate::during_request_inspection::DuringRequestInspectionErrors;
-use crate::http_errors::PanierHttpJsonError;
+use crate::http_errors::{PanierHttpJsonError, create_panier_error_header};
 use crate::resolved_host_policy::ResolvedHostPolicyError;
 use anyhow::Chain;
 use axum::Json;
@@ -21,6 +21,7 @@ pub fn map_before_request_inspection_error(err: &BeforeRequestInspectionErrors) 
 
     (
         status_code,
+        create_panier_error_header(),
         Json(PanierHttpJsonError::new(Some(err.to_string()))),
     )
         .into_response()
@@ -51,6 +52,7 @@ pub fn map_after_request_inspection_error(err: &AfterRequestInspectionErrors) ->
 
     (
         status_code,
+        create_panier_error_header(),
         Json(PanierHttpJsonError::new(Some(err.to_string()))),
     )
         .into_response()
@@ -75,6 +77,7 @@ pub fn map_resolved_host_policy_error(err: &ResolvedHostPolicyError) -> Response
 
     (
         status_code,
+        create_panier_error_header(),
         Json(PanierHttpJsonError::new(Some(
             "Failed to resolve host policy".to_string(),
         ))),
@@ -98,7 +101,12 @@ pub fn map_during_request_inspection_error(err: &DuringRequestInspectionErrors) 
         _ => err.to_string(),
     };
 
-    (status_code, Json(PanierHttpJsonError::new(Some(message)))).into_response()
+    (
+        status_code,
+        create_panier_error_header(),
+        Json(PanierHttpJsonError::new(Some(message))),
+    )
+        .into_response()
 }
 
 pub fn map_upstream_reqwest_error(err: &reqwest::Error) -> Response {
@@ -120,6 +128,7 @@ pub fn map_upstream_reqwest_error(err: &reqwest::Error) -> Response {
 
     (
         status_code,
+        create_panier_error_header(),
         Json(PanierHttpJsonError::new(Some(message.to_string()))),
     )
         .into_response()

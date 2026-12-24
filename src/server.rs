@@ -1,9 +1,10 @@
 use crate::appstate::{AppState, build_app_state_from_config};
 use crate::config_file::PanierConfig;
-use crate::http_errors::PanierHttpJsonError;
+use crate::http_errors::{create_panier_error_header, PanierHttpJsonError};
 use crate::request_handler::on_proxy_request;
 use axum::extract::Request;
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use axum::{Json, Router};
 use axum_client_addr::ClientIp;
@@ -72,16 +73,15 @@ async fn health(client_ip: ClientIp) -> (StatusCode, Json<HealthResponse>) {
     (StatusCode::OK, Json(HealthResponse { ok: true }))
 }
 
-async fn any_not_found(
-    client_ip: ClientIp,
-    request: Request,
-) -> (StatusCode, Json<PanierHttpJsonError>) {
+async fn any_not_found(client_ip: ClientIp, request: Request) -> Response {
     let request_id = Uuid::now_v7();
     let span = tracing::error_span!("any_not_found_handler", req_id = %request_id, %client_ip);
     tracing::warn!(parent: &span, request_url = %request.uri(), "Requested path not found.");
 
     (
         StatusCode::NOT_FOUND,
+        create_panier_error_header(),
         Json(PanierHttpJsonError::new(Some("Not found.".to_string()))),
     )
+        .into_response()
 }

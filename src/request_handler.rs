@@ -10,7 +10,7 @@ use crate::during_request_filter::{
 use crate::during_request_inspection::{
     DuringRequestInspectionErrors, check_is_allowed_url_ip_literal,
 };
-use crate::http_errors::{PanierHttpJsonError, extract_validated};
+use crate::http_errors::{create_panier_error_header, extract_validated, PanierHttpJsonError};
 use crate::inspection_http_errors::{
     map_after_request_inspection_error, map_after_request_inspection_results_when_error,
     map_before_request_inspection_results_when_error, map_during_request_inspection_error,
@@ -104,6 +104,7 @@ async fn handle_proxy_request(
             tracing::warn!("Proxy not found");
             return (
                 StatusCode::NOT_FOUND,
+                create_panier_error_header(),
                 Json(PanierHttpJsonError::new(Some(
                     "Proxy not found".to_string(),
                 ))),
@@ -119,6 +120,7 @@ async fn handle_proxy_request(
             tracing::warn!(error = %e, "Request rejected");
             return (
                 StatusCode::BAD_REQUEST,
+                create_panier_error_header(),
                 Json(PanierHttpJsonError::new(Some(e.to_string()))),
             )
                 .into_response();
@@ -294,6 +296,7 @@ async fn handle_proxy_request(
                 tracing::warn!(error = %err, "Upstream response body error");
                 return (
                     StatusCode::BAD_GATEWAY,
+                    create_panier_error_header(),
                     Json(PanierHttpJsonError::new(Some(
                         "Upstream request failed".to_string(),
                     ))),
