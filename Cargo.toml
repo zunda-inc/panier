@@ -10,7 +10,7 @@ keywords = ["security", "proxy", "secure-web-proxy"]
 categories = ["security"]
 
 [dependencies]
-tokio = { version = "1.54.2", features = ["full"] }
+tokio = { version = "1.55.0", features = ["full"] }
 yaml_serde = "0.10.7"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_with = "3.25.0"
@@ -42,4 +42,4 @@ axum-client-addr = "0.2.0"
 [dev-dependencies]
 rstest = "=0.29.1"
 tempfile = "=3.27.0"
-tokio = { version = "=1.54.2", features = ["test-util"] }
+tokio = { version = "=1.55.0", features = ["test-util"] }
