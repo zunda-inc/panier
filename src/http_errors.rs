@@ -1,10 +1,12 @@
 use axum::Json;
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum_valid::{ValidationRejection, ValidifyRejection};
 use serde::Serialize;
 use std::fmt::Display;
 use validify::ValidationErrors;
+
+pub static PANIER_ERROR_HEADER_NAME: &str = "panier-error";
 
 #[derive(Serialize)]
 pub struct PanierHttpJsonError {
@@ -31,6 +33,12 @@ impl PanierHttpJsonError {
     }
 }
 
+impl IntoResponse for PanierHttpJsonError {
+    fn into_response(self) -> Response {
+        ([(PANIER_ERROR_HEADER_NAME, "true")], Json(self)).into_response()
+    }
+}
+
 pub fn extract_validated<T, R: IntoResponse + Display>(
     param: Result<T, ValidifyRejection<R>>,
 ) -> Result<T, Response> {
@@ -38,32 +46,13 @@ pub fn extract_validated<T, R: IntoResponse + Display>(
         Ok(v) => Ok(v),
         Err(ValidationRejection::Valid(e)) => Err((
             StatusCode::BAD_REQUEST,
-            create_panier_error_header(),
-            Json(PanierHttpJsonError::new_validation_error(Some(e))),
+            PanierHttpJsonError::new_validation_error(Some(e)),
         )
             .into_response()),
         Err(ValidationRejection::Inner(e)) => {
             let message = e.to_string();
             let status = e.into_response().status();
-            Err((
-                status,
-                create_panier_error_header(),
-                Json(PanierHttpJsonError::new(Some(message))),
-            )
-                .into_response())
+            Err((status, PanierHttpJsonError::new(Some(message))).into_response())
         }
     }
-}
-
-pub static PANIER_ERROR_HEADER_NAME: &str = "panier-error";
-
-pub fn create_panier_error_header() -> HeaderMap {
-    let mut header = HeaderMap::new();
-
-    header.append(
-        PANIER_ERROR_HEADER_NAME,
-        HeaderValue::from_static("true"),
-    );
-
-    header
 }

@@ -50,7 +50,7 @@ fn filter_headers(
     let mut filtered = HeaderMap::new();
 
     for (name, value) in headers {
-        if is_must_denied_header(name.as_str(), headers) {
+        if is_always_stripped_header(name.as_str(), headers) {
             continue;
         }
         if is_header_allowed(name.as_str(), pass_headers, drop_headers) {
@@ -61,7 +61,7 @@ fn filter_headers(
     filtered
 }
 
-const MUST_DENIED_HEADERS: &[&str] = &[
+const ALWAYS_STRIPPED_HEADERS: &[&str] = &[
     // hop-by-hop headers which should not pass through
     "connection",
     "keep-alive",
@@ -76,8 +76,8 @@ const MUST_DENIED_HEADERS: &[&str] = &[
     PANIER_ERROR_HEADER_NAME,
 ];
 
-fn is_must_denied_header(header_name: &str, headers: &HeaderMap) -> bool {
-    if MUST_DENIED_HEADERS
+fn is_always_stripped_header(header_name: &str, headers: &HeaderMap) -> bool {
+    if ALWAYS_STRIPPED_HEADERS
         .iter()
         .any(|h| h.eq_ignore_ascii_case(header_name))
     {

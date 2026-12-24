@@ -454,6 +454,7 @@ async fn test_proxy_maps_routing_query_method_dns_ip_and_redirect_errors() {
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        assert_eq!(resp.headers()["panier-error"], "true");
         let json: Value = serde_json::from_slice(&resp.bytes().await.unwrap()).unwrap();
         assert_eq!(json["message"], "IP address is not allowed");
     }

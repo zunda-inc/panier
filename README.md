@@ -183,8 +183,8 @@ panier checks both the URL host before connecting and the IP addresses returned 
   `301`/`302`, and non-`HEAD` to `GET` on `303`). A redirect that panier cannot follow is rejected
   with `502 Bad Gateway`. This includes any `307`/`308` response to a request that carries a body,
   because request bodies are streamed and cannot be replayed.
-- The incoming `Host` header and RFC 9110 hop-by-hop headers (`Connection`, `Keep-Alive`,
-  `Proxy-Authenticate`, `Proxy-Authorization`, `Proxy-Connection`, `TE`, `Trailer`,
+- The incoming `Host` header, `panier-error`, and RFC 9110 hop-by-hop headers (`Connection`,
+  `Keep-Alive`, `Proxy-Authenticate`, `Proxy-Authorization`, `Proxy-Connection`, `TE`, `Trailer`,
   `Transfer-Encoding`, `Upgrade`, and any header named in `Connection`) are always stripped on both
   requests and responses.
 - When `Authorization` is blocked (listed in `http_request_drop_headers` or omitted from
@@ -255,6 +255,9 @@ When panier rejects a request or an upstream response, it returns a JSON body su
 | `413 Payload Too Large` | Request body exceeds `http_request_size_limit`                                                                 |
 | `502 Bad Gateway`       | Upstream error, failed policy DNS lookup, too many redirects, or rejected upstream status, size, or content    |
 | `504 Gateway Timeout`   | Upstream timed out (`10s` connect, `30s` read, `60s` total)                                                    |
+
+These errors also carry a `panier-error: true` header, which distinguishes them from upstream
+responses with the same status code. panier always strips the header from upstream responses.
 
 > [!NOTE]
 > When `http_response_validate_content` is not enabled, response bodies are streamed. A response
